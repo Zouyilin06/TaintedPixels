@@ -1,0 +1,196 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Video Processing | TaintedPixels</title>
+    <style>
+        * { box-sizing: border-box; }
+        body {
+            margin: 0;
+            padding: 40px;
+            background: #0b1020;
+            color: #eaf1ff;
+            font-family: Inter, Arial, sans-serif;
+        }
+        main { max-width: 850px; margin: auto; }
+        a { color: #38bdf8; text-decoration: none; }
+        .panel {
+            background: #131d31;
+            border: 1px solid #263650;
+            border-radius: 12px;
+            padding: 26px;
+            margin-top: 22px;
+        }
+        h1 { margin-bottom: 8px; }
+        .muted { color: #91a2bd; font-size: 14px; }
+        label {
+            display: block;
+            margin: 22px 0 9px;
+            font-size: 14px;
+            font-weight: 600;
+        }
+        input, select {
+            width: 100%;
+            padding: 13px;
+            background: #0b1426;
+            color: #eaf1ff;
+            border: 1px solid #34445f;
+            border-radius: 8px;
+        }
+        button {
+            margin-top: 24px;
+            padding: 13px 22px;
+            background: #0891b2;
+            border: 0;
+            border-radius: 8px;
+            color: white;
+            font-weight: 700;
+            cursor: pointer;
+        }
+        button:disabled { opacity: .5; cursor: wait; }
+        pre {
+            white-space: pre-wrap;
+            overflow-wrap: anywhere;
+            background: #080e1c;
+            border: 1px solid #263650;
+            border-radius: 8px;
+            padding: 18px;
+            color: #b9d5ed;
+            line-height: 1.6;
+        }
+        .hidden { display: none; }
+        .back { display: inline-block; margin-bottom: 28px; }
+        .status { margin-top: 18px; color: #2dd4bf; }
+        @media(max-width: 600px) {
+            body { padding: 20px; }
+            .panel { padding: 18px; }
+        }
+    </style>
+</head>
+<body>
+<main>
+    <a class="back" href="/">← Back to Research Overview</a>
+
+    <p class="muted">TAINTEDPIXELS / RESEARCH WORKSPACE</p>
+    <h1 id="pageTitle">Video Processing</h1>
+    <p class="muted" id="pageDescription">
+        Upload a video to run your research pipeline.
+    </p>
+
+    <section class="panel">
+        <form id="processingForm">
+            <label for="video">Select video</label>
+            <input
+                id="video"
+                type="file"
+                accept="video/mp4,video/quicktime,video/x-msvideo,.mp4,.mov,.avi"
+                required
+            >
+
+            <div id="detectionOptions">
+                <label for="detector">Detection model</label>
+                <select id="detector">
+                    <option value="npr">NPR Detector</option>
+                    <option value="deepfake-v2">DeepFake V2</option>
+                </select>
+
+                <label for="frames">Number of frames (1–200)</label>
+                <input id="frames" type="number" min="1" max="200" value="20">
+            </div>
+
+            <button id="submitButton" type="submit">
+                Run Detection
+            </button>
+
+            <p class="muted">
+                Maximum upload size: 500 MB. Processing time depends on video length and model.
+            </p>
+        </form>
+
+        <div id="status" class="status"></div>
+    </section>
+
+    <section id="resultPanel" class="panel hidden">
+        <h2>Processing Results</h2>
+        <pre id="result"></pre>
+    </section>
+</main>
+
+<script>
+    const params = new URLSearchParams(window.location.search);
+    const mode = params.get("mode") === "protect" ? "protect" : "detect";
+
+    const form = document.getElementById("processingForm");
+    const detectionOptions = document.getElementById("detectionOptions");
+    const button = document.getElementById("submitButton");
+    const statusBox = document.getElementById("status");
+    const resultPanel = document.getElementById("resultPanel");
+    const resultBox = document.getElementById("result");
+
+    if (mode === "protect") {
+        document.getElementById("pageTitle").textContent = "Video Protection";
+        document.getElementById("pageDescription").textContent =
+            "Apply the experimental TaintedPixels protection pipeline.";
+        detectionOptions.classList.add("hidden");
+        button.textContent = "Run Experimental Protection";
+    } else {
+        document.getElementById("pageTitle").textContent = "Video Detection";
+        document.getElementById("pageDescription").textContent =
+            "Evaluate a video using NPR or DeepFake V2.";
+        button.textContent = "Run Detection";
+    }
+
+    form.addEventListener("submit", async (event) => {
+        event.preventDefault();
+
+        const file = document.getElementById("video").files[0];
+        if (!file) return;
+
+        if (file.size > 500 * 1024 * 1024) {
+            statusBox.textContent = "File exceeds the 500 MB limit.";
+            return;
+        }
+
+        const data = new FormData();
+        data.append("file", file);
+
+        let endpoint = "/detect";
+
+        if (mode === "protect") {
+            endpoint = "/protect";
+        } else {
+            data.append("detector", document.getElementById("detector").value);
+            data.append("frames", document.getElementById("frames").value);
+            data.append("batch_size", "8");
+        }
+
+        button.disabled = true;
+        statusBox.textContent = "Processing video. Please wait...";
+        resultPanel.classList.add("hidden");
+
+        try {
+            const response = await fetch(endpoint, {
+                method: "POST",
+                body: data
+            });
+
+            const payload = await response.json();
+
+            if (!response.ok) {
+                throw new Error(payload.detail || "Processing failed.");
+            }
+
+            resultBox.textContent = JSON.stringify(payload, null, 2);
+            resultPanel.classList.remove("hidden");
+            statusBox.textContent = "Processing completed successfully.";
+
+        } catch (error) {
+            statusBox.textContent = "Error: " + error.message;
+        } finally {
+            button.disabled = false;
+        }
+    });
+</script>
+</body>
+</html>

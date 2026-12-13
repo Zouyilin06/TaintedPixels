@@ -1,0 +1,14 @@
+{
+  "threshold": 8.569055051268348e-07,
+  "actors": 5,
+  "matched_sets": 10,
+  "specificity": 0.6,
+  "false_positive_rate": 0.4,
+  "unprotected_sensitivity": 0.4,
+  "protected_sensitivity": 0.5,
+  "detection_improvement": 0.09999999999999998,
+  "unprotected_auc": 0.7000000000000001,
+  "protected_auc": 0.72,
+  "pairs_with_increased_score": 5,
+  "mean_score_change": -7.640980415501985e-07
+}

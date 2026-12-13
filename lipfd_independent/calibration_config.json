@@ -1,0 +1,9 @@
+{
+  "detector": "lipfd",
+  "default_threshold": 0.5,
+  "candidate_threshold": 8.569055051268348e-07,
+  "calibration_dataset": "RAVDESS-MuseTalk",
+  "minimum_target_specificity": 0.9,
+  "independently_validated": false,
+  "status": "experimental"
+}
