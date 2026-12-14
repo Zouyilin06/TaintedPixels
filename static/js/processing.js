@@ -262,11 +262,18 @@ form.addEventListener("submit", async (event) => {
             summary.replaceChildren();
             const table = document.createElement("dl");
             table.className = "result-list";
-            for (const [label, value] of [["Mean fake score", Number(payload.mean_fake_score).toExponential(4)], ["Fake rate", (Number(payload.fake_rate)*100).toFixed(1)+"%"], ["Prediction", payload.prediction ?? "See raw response"]]) {
+            for (const [label, value] of [["Mean fake score", Number(payload.mean_fake_score).toExponential(4)], ["Prediction", payload.prediction ?? "See raw response"]]) {
                 const dt = document.createElement("dt"), dd = document.createElement("dd");
                 dt.textContent = label; dd.textContent = value; table.append(dt,dd);
             }
-            summary.append(table);
+            const details = document.createElement("details");
+            details.className = "raw-results";
+            const heading = document.createElement("summary");
+            heading.textContent = "Detailed classification metrics (fake rate)";
+            const rate = document.createElement("p");
+            rate.textContent = "Fake rate: " + (Number(payload.fake_rate) * 100).toFixed(1) + "%";
+            details.append(heading, rate);
+            summary.append(table, details);
             summary.classList.remove("hidden");
 
             resultBox.textContent = JSON.stringify(payload, null, 2);
