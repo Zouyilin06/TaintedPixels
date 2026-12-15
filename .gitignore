@@ -22,3 +22,10 @@ data/
 
 # Editor settings
 .vscode/
+__pycache__/
+*.pyc
+path_audit.txt
+startup_log.txt
+third_party/
+.venv*/
+
