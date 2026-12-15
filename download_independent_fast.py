@@ -1,9 +1,10 @@
+from local_paths import WORK_ROOT
 from pathlib import Path
 from remotezip import RemoteZip
 import shutil
 import csv
 
-root = Path("D:/tp-work/ravdess-independent")
+root = Path(str(WORK_ROOT / 'ravdess-independent'))
 
 for folder in [
     "raw", "genuine", "audio",

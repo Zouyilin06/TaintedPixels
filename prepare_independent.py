@@ -1,9 +1,10 @@
+from local_paths import WORK_ROOT
 from pathlib import Path
 import csv
 import subprocess
 import json
 
-root = Path("D:/tp-work/ravdess-independent")
+root = Path(str(WORK_ROOT / 'ravdess-independent'))
 
 rows = list(csv.DictReader(
     (root / "manifest.csv").open()

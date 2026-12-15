@@ -1,3 +1,4 @@
+from local_paths import WORK_ROOT
 import argparse
 import csv
 from pathlib import Path
@@ -12,7 +13,7 @@ args = parser.parse_args()
 
 detector = args.detector
 
-root = Path("D:/tp-work/ffpp-pilot")
+root = Path(str(WORK_ROOT / 'ffpp-pilot'))
 results = root / "results"
 results.mkdir(exist_ok=True)
 

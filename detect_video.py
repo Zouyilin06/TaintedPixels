@@ -1,3 +1,4 @@
+from local_paths import WORK_ROOT
 import argparse
 import csv
 import json
@@ -39,7 +40,7 @@ if frames != 125 or abs(fps - 25) > 0.01:
         "Current LipFD mode requires a 5-second, 25 FPS video."
     )
 
-temp_root = Path("D:/tp-work/temp")
+temp_root = Path(str(WORK_ROOT / 'temp'))
 temp_root.mkdir(parents=True, exist_ok=True)
 
 with tempfile.TemporaryDirectory(dir=temp_root) as folder:

@@ -5,7 +5,7 @@ from pathlib import Path
 
 from app.detection_service import _INFERENCE_LOCK
 
-PERSON_A_ROOT = Path("D:/tp-work/personA/TaintedPixels-personA")
+PERSON_A_ROOT = Path(__file__).resolve().parent
 
 # Ensure Python imports Person A's actual protection package.
 sys.path.insert(0, str(PERSON_A_ROOT))

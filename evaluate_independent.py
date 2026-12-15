@@ -1,3 +1,4 @@
+from local_paths import WORK_ROOT
 from pathlib import Path
 from types import SimpleNamespace
 import os
@@ -17,7 +18,7 @@ from models import build_model
 from torch.utils.data import DataLoader
 from sklearn.metrics import roc_auc_score
 
-root = Path("D:/tp-work/ravdess-independent")
+root = Path(str(WORK_ROOT / 'ravdess-independent'))
 
 config = json.loads(
     Path("tp_full/calibration_config.json").read_text()

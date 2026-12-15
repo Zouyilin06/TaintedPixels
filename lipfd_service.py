@@ -1,3 +1,4 @@
+from local_paths import WORK_ROOT
 import json
 import os
 import subprocess
@@ -6,13 +7,13 @@ from pathlib import Path
 
 from app.detection_service import _INFERENCE_LOCK
 
-LIPFD_ROOT = Path("D:/tp-work/LipFD")
+LIPFD_ROOT = Path(str(WORK_ROOT / 'LipFD'))
 
 LIPFD_PYTHON = Path(
-    "D:/tp-work/.venv-lipfd/Scripts/python.exe"
+    str(WORK_ROOT / '.venv-lipfd/Scripts/python.exe')
 )
 
-TEMP_ROOT = Path("D:/tp-work/temp")
+TEMP_ROOT = Path(str(WORK_ROOT / 'temp'))
 
 
 def run_lipfd(video_path):
@@ -33,8 +34,8 @@ def run_lipfd(video_path):
 
     env["TEMP"] = str(TEMP_ROOT)
     env["TMP"] = str(TEMP_ROOT)
-    env["TORCH_HOME"] = "D:/tp-work/cache/torch"
-    env["HF_HOME"] = "D:/tp-work/cache/huggingface"
+    env["TORCH_HOME"] = str(WORK_ROOT / 'cache/torch')
+    env["HF_HOME"] = str(WORK_ROOT / 'cache/huggingface')
 
     with tempfile.TemporaryDirectory(
         dir=TEMP_ROOT

@@ -1,9 +1,10 @@
+from local_paths import WORK_ROOT
 from pathlib import Path
 import shutil
 import json
 from app.protection_service import run_protection
 
-root = Path("D:/tp-work/ffpp-pilot")
+root = Path(str(WORK_ROOT / 'ffpp-pilot'))
 
 for i in range(2, 6):
 
