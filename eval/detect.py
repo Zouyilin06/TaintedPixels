@@ -2,6 +2,7 @@
 #!/usr/bin/env python3
 
 import argparse
+import os
 import sys
 from pathlib import Path
 
@@ -12,7 +13,11 @@ from PIL import Image
 
 ROOT = Path(__file__).resolve().parent.parent
 NPR_DIR = ROOT / "third_party" / "NPR-DeepfakeDetection"
-V2_DIR = ROOT / "models" / "deepfake_detector_v2"
+sys.path.insert(0, str(ROOT))
+from local_paths import WORK_ROOT
+V2_DIR = Path(os.environ.get("TP_V2_MODEL", str(WORK_ROOT / "restored/taintedpixels/models/deepfake_detector_v2")))
+if not V2_DIR.is_dir() and "TP_V2_MODEL" not in os.environ:
+    V2_DIR = ROOT / "models" / "deepfake_detector_v2"
 
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(NPR_DIR))
@@ -74,7 +79,10 @@ def run_deepfake_v2(frames, device, batch_size):
         V2_DIR, local_files_only=True
     ).to(device).eval()
 
-    print("Model labels:", model.config.id2label)
+    labels = model.config.id2label
+    if str(labels.get(1, labels.get("1"))).lower() != "deepfake":
+        raise RuntimeError(f"Unexpected class mapping: {labels}")
+    print("Model labels:", labels)
     scores = []
 
     with torch.inference_mode():
@@ -132,7 +140,7 @@ def main():
     print("\n===== Detection Results =====")
     print("Detector:", args.detector)
     print("Frames tested:", len(scores))
-    print(f"Mean fake confidence: {mean_confidence:.6f}")
+    print(f"Mean fake confidence: {mean_confidence:.16g}")
     print(f"Fake rate: {fake_rate:.2%}")
     print("Individual scores:", [round(score, 6) for score in scores])
 

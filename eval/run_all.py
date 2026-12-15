@@ -4,7 +4,8 @@
 import argparse
 import csv
 import re
-import shutil
+import json
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -70,6 +71,8 @@ def main():
     parser.add_argument("--video", type=Path, required=True)
     parser.add_argument("--audio", type=Path, required=True)
     parser.add_argument("--frames", type=int, default=20)
+    parser.add_argument("--config", type=Path, default=ROOT / "configs/default.yaml")
+    parser.add_argument("--musetalk-python", default=os.environ.get("TP_MUSETALK_PYTHON", PYTHON))
     parser.add_argument("--output-dir", type=Path, default=Path("results/batch"))
 
     args = parser.parse_args()
@@ -104,14 +107,18 @@ def main():
     print("Input video:", video)
     print("Input audio:", audio)
     print("Output directory:", output_dir)
-    print("Protection mode: IDENTITY STUB (NOT REAL PROTECTION)")
-
-    # Temporary identity protection stub.
-    # Replace this section with Person A's protection interface later.
-    shutil.copy2(video, protected_video)
-
-    print("\nIdentity protection stub completed.")
-    print("Protected copy:", protected_video)
+    config = args.config.resolve()
+    if not config.is_file():
+        parser.error(f"Config not found: {config}")
+    if (output_dir / "results.csv").exists():
+        parser.error("Choose a new output directory to preserve earlier results")
+    print("Protection mode: experimental pipeline")
+    run_command([PYTHON, "-m", "protect.run", "--input", str(video),
+                 "--output", str(protected_video), "--config", str(config)],
+                "Running protection pipeline")
+    report = json.loads(protected_video.with_suffix(".json").read_text(encoding="utf-8"))
+    if report.get("protection_applied") is not True or not protected_video.is_file():
+        raise RuntimeError("Protection output was not verified by the pipeline")
 
     # Compare original and protected video.
     metric_output = run_command(
@@ -129,7 +136,7 @@ def main():
     # Forge directly from original.
     run_command(
         [
-            PYTHON, "eval/forge.py",
+            args.musetalk_python, "eval/forge.py",
             "--tool", "musetalk",
             "--video", str(video),
             "--audio", str(audio),
@@ -141,7 +148,7 @@ def main():
     # Forge from protected video.
     run_command(
         [
-            PYTHON, "eval/forge.py",
+            args.musetalk_python, "eval/forge.py",
             "--tool", "musetalk",
             "--video", str(protected_video),
             "--audio", str(audio),
@@ -153,7 +160,9 @@ def main():
     row = {
         "source_video": str(video),
         "audio": str(audio),
-        "protection_mode": "identity_stub",
+        "protection_mode": "experimental_reproduction",
+        "protection_effectiveness_verified": False,
+        "config": str(config),
         "frames": args.frames,
         "source_protected_psnr": quality["psnr"],
         "source_protected_ssim": quality["ssim"],
@@ -198,7 +207,7 @@ def main():
     print("CSV:", csv_path)
     print("Direct forgery:", direct_fake)
     print("Protected forgery:", protected_fake)
-    print("NOTE: Protection was an identity stub, not real protection.")
+    print("NOTE: Protection was applied; effectiveness must be assessed from the results.")
 
 
 if __name__ == "__main__":

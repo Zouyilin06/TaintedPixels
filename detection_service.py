@@ -1,6 +1,7 @@
 from local_paths import WORK_ROOT
 
 import threading
+import os
 from pathlib import Path
 
 import numpy as np
@@ -15,7 +16,9 @@ from eval.npr_detector import PREPROCESS, load_model as load_npr_model
 
 
 ROOT = Path(__file__).resolve().parent.parent
-V2_DIR = Path(str(WORK_ROOT / 'restored/taintedpixels/models/deepfake_detector_v2'))
+V2_DIR = Path(os.environ.get("TP_V2_MODEL", str(WORK_ROOT / "restored/taintedpixels/models/deepfake_detector_v2")))
+if not V2_DIR.is_dir() and "TP_V2_MODEL" not in os.environ:
+    V2_DIR = Path(__file__).resolve().parent / "models" / "deepfake_detector_v2"
 
 # Models are loaded lazily and reused between requests.
 _MODELS = {}

@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 
 import argparse
+import os
 import shutil
 import subprocess
 import sys
@@ -10,7 +11,7 @@ from pathlib import Path
 
 
 PROJECT_DIR = Path(__file__).resolve().parent.parent
-MUSETALK_DIR = PROJECT_DIR / "MuseTalk"
+MUSETALK_DIR = Path(os.environ.get("TP_MUSETALK_ROOT", str(PROJECT_DIR / "MuseTalk"))).expanduser().resolve()
 
 
 def run_musetalk(video: Path, audio: Path, output: Path) -> None:
@@ -26,6 +27,7 @@ def run_musetalk(video: Path, audio: Path, output: Path) -> None:
     output.parent.mkdir(parents=True, exist_ok=True)
 
     result_name = f"forge_{output.stem}.mp4"
+    (PROJECT_DIR / "results").mkdir(parents=True, exist_ok=True)
     work_dir = Path(tempfile.mkdtemp(prefix="forge_", dir=PROJECT_DIR / "results"))
 
     config_path = work_dir / "inference.yaml"
