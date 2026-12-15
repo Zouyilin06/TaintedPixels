@@ -49,6 +49,10 @@ def protect_video(frames, config):
     o = config["optimization"]
 
     epsilon = float(p["epsilon"])
+    ablation = config.get("ablation", {})
+    use_face = ablation.get("face_allocation", True)
+    use_motion = ablation.get("motion_scaling", True)
+    use_visibility = ablation.get("visibility_loss", True)
 
     print("Using device:", device)
 
@@ -74,7 +78,7 @@ def protect_video(frames, config):
         mask = generate_face_mask(frame)
 
         allocated = allocate_perturbation(
-            prior, mask
+            prior, mask if use_face else np.zeros_like(mask)
         )
 
         targets.append(allocated / 255.0)
@@ -132,7 +136,7 @@ def protect_video(frames, config):
             lpips_model=model
         )
 
-        return disruption, structural, visibility
+        return disruption, structural, visibility if use_visibility else visibility * 0.0
 
     print("Starting optimization...")
 
@@ -154,7 +158,7 @@ def protect_video(frames, config):
 
     for i in range(len(frames)):
 
-        if i == 0:
+        if i == 0 or not use_motion:
 
             scale = 1.0
 
@@ -209,6 +213,7 @@ def protect_video(frames, config):
 
     report = {
         "device": str(device),
+        "ablation": {"face_allocation": use_face, "motion_scaling": use_motion, "visibility_loss": use_visibility},
         "optimization_steps": len(history),
         "initial_loss": float(history[0]),
         "final_loss": float(history[-1]),
