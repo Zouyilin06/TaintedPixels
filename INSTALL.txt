@@ -1,0 +1,15 @@
+TaintedPixels code-only patch. Extract into existing TaintedPixels-Web root, preserving folders. Replace only the included files. Keep a backup or use Git diff. No models or data are included.
+
+1. python -m unittest discover -s tests -p test_evaluate_pairs.py
+2. Start/restart the existing server with start_windows.cmd (port 8001 must be free).
+3. In a separate PowerShell terminal in TaintedPixels-Web:
+   $pairs = "$HOME\Documents\FOLDER D\tp-work\ravdess-independent\forged"
+   python -m eval.evaluate_pairs --input-dir "$pairs" --output-dir outputs/paired_final --dry-run
+   python -m eval.evaluate_pairs --input-dir "$pairs" --output-dir outputs/paired_final
+   Dependencies: requests, scipy, matplotlib, existing backend environment. Outputs include all successful and failed pairs; plots use the full 0–1 score scale. Use a new output directory for each run.
+4. Optional new end-to-end run (requires an installed MuseTalk 1.5 environment and its model assets; same driving audio for both branches):
+   python -m eval.run_all --video PATH_TO_SOURCE --audio PATH_TO_AUDIO --output-dir outputs/new_experiment --musetalk-python PATH_TO_MUSETALK_PYTHON
+   Set TP_MUSETALK_ROOT to the installed MuseTalk directory and TP_V2_MODEL if the detector model is elsewhere. Existing wrapper settings are retained. Use only authorized research inputs.
+5. Review git diff; stage only the six Python files included, commit and push chel/website-fix. Do not push model weights, video data, generated results or this installer unless intentionally reviewed.
+
+Validation performed: Python compile check, three unit tests on pairing, score validation and summary. No full GPU/model inference executed in the packaging environment. Existing ablation scripts not supplied; no ablation claim is made. External LipFD script and static frontend were not in the uploaded archive. This patch does not resolve their portability or verify a merge with Justin's branch.
