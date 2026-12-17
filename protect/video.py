@@ -52,3 +52,81 @@ def sample_tuning_frames(frames, num_frames=6):
         raise ValueError("Insufficient tuning frames.")
 
     return frames[:num_frames].copy()
+
+def save_video(frames, output_path, fps,
+               source_path=None):
+
+    import subprocess
+    import tempfile
+
+    output_path = Path(output_path)
+
+    output_path.parent.mkdir(
+        parents=True, exist_ok=True
+    )
+
+    if frames.ndim != 4 or frames.shape[-1] != 3:
+        raise ValueError("Expected THWC RGB frames.")
+
+    height, width = frames.shape[1:3]
+
+    with tempfile.TemporaryDirectory() as temp_dir:
+
+        temp_path = Path(temp_dir) / "video.mp4"
+
+        writer = cv2.VideoWriter(
+            str(temp_path),
+            cv2.VideoWriter_fourcc(*"mp4v"),
+            float(fps),
+            (width, height)
+        )
+
+        if not writer.isOpened():
+            raise RuntimeError("Cannot open video writer.")
+
+        try:
+            for frame in frames:
+
+                frame = np.rint(
+                    np.clip(frame, 0, 1) * 255
+                ).astype(np.uint8)
+
+                writer.write(
+                    cv2.cvtColor(
+                        frame, cv2.COLOR_RGB2BGR
+                    )
+                )
+
+        finally:
+            writer.release()
+
+        command = [
+            "ffmpeg", "-y",
+            "-i", str(temp_path)
+        ]
+
+        if source_path is not None:
+
+            command += [
+                "-i", str(source_path),
+                "-map", "0:v:0",
+                "-map", "1:a:0?"
+            ]
+
+        command += [
+            "-c:v", "libx264",
+            "-preset", "medium",
+            "-crf", "18",
+            "-pix_fmt", "yuv420p",
+            "-c:a", "aac",
+            "-movflags", "+faststart",
+            str(output_path)
+        ]
+
+        subprocess.run(
+            command,
+            check=True,
+            capture_output=True
+        )
+
+    return str(output_path)

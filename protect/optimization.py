@@ -1,7 +1,6 @@
 import torch
 import numpy as np
 
-
 def project_perturbation(delta, epsilon=0.25):
     """Project values into the permitted range."""
 
@@ -9,7 +8,6 @@ def project_perturbation(delta, epsilon=0.25):
         raise ValueError("Epsilon must be positive.")
 
     return torch.clamp(delta, -epsilon, epsilon)
-
 
 def apply_blue_perturbation(frames, delta):
     """Apply a blue-channel perturbation to RGB tensors."""
@@ -27,6 +25,7 @@ def apply_blue_perturbation(frames, delta):
     return torch.cat(
         [frames[:, 0:2], blue], dim=1
     )
+
 def validate_video_quality(original, modified, lpips_model=None):
     """Evaluate source-video quality and pixel constraints."""
 
@@ -49,3 +48,86 @@ def validate_video_quality(original, modified, lpips_model=None):
         name: value.detach().cpu().item()
         for name, value in report.items()
     }
+
+def optimize_parameters(initial, objective, projection,
+                        steps=120, lr=0.009):
+
+    parameters = initial.detach().clone()
+    parameters.requires_grad_(True)
+
+    optimizer = torch.optim.Adam(
+        [parameters], lr=lr
+    )
+
+    history = []
+
+    for step in range(steps):
+
+        optimizer.zero_grad()
+
+        loss = objective(parameters)
+
+        if not torch.isfinite(loss):
+            raise RuntimeError("Non-finite loss detected.")
+
+        loss.backward()
+
+        optimizer.step()
+
+        with torch.no_grad():
+            parameters.copy_(projection(parameters))
+
+        history.append(loss.detach().item())
+
+    return parameters.detach(), history
+
+def optimize_objective(initial, loss_components,
+                       projection, steps=120, lr=0.009):
+
+    from protect.losses import combined_objective
+
+    def objective(parameters):
+
+        disruption, structural, visibility = (
+            loss_components(parameters)
+        )
+
+        return combined_objective(
+            disruption,
+            structural,
+            visibility
+        )
+
+    return optimize_parameters(
+        initial,
+        objective,
+        projection,
+        steps=steps,
+        lr=lr
+    )
+def refine_parameters(
+    initial,
+    loss_components,
+    epsilon=0.25,
+    steps=120,
+    lr=0.009
+):
+    def projection(parameters):
+        return project_perturbation(
+            parameters, epsilon
+        )
+
+    optimized, history = optimize_objective(
+        initial=initial,
+        loss_components=loss_components,
+        projection=projection,
+        steps=steps,
+        lr=lr
+    )
+
+    if not torch.isfinite(optimized).all():
+        raise RuntimeError(
+            "Optimization produced invalid values."
+        )
+
+    return optimized, history

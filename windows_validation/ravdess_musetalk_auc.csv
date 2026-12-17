@@ -1,0 +1,5 @@
+detector,comparison,videos,roc_auc,average_precision
+npr,Original-generated,50,0.26560000000000006,0.41953470844001567
+npr,Protected,50,0.0,0.3167528394240818
+deepfake-v2,Original-generated,50,0.5664,0.5746530999610469
+deepfake-v2,Protected,50,0.5664,0.6121724175409008

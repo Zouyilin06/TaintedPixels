@@ -1,0 +1,423 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Video Processing | TaintedPixels</title>
+    <style>
+        * { box-sizing: border-box; }
+        body {
+            margin: 0;
+            padding: 40px;
+            background: #0b1020;
+            color: #eaf1ff;
+            font-family: Inter, Arial, sans-serif;
+        }
+        main { max-width: 850px; margin: auto; }
+        a { color: #38bdf8; text-decoration: none; }
+        .panel {
+            background: #131d31;
+            border: 1px solid #263650;
+            border-radius: 12px;
+            padding: 26px;
+            margin-top: 22px;
+        }
+        h1 { margin-bottom: 8px; }
+        .muted { color: #91a2bd; font-size: 14px; }
+        label {
+            display: block;
+            margin: 22px 0 9px;
+            font-size: 14px;
+            font-weight: 600;
+        }
+        input, select {
+            width: 100%;
+            padding: 13px;
+            background: #0b1426;
+            color: #eaf1ff;
+            border: 1px solid #34445f;
+            border-radius: 8px;
+        }
+        button {
+            margin-top: 24px;
+            padding: 13px 22px;
+            background: #0891b2;
+            border: 0;
+            border-radius: 8px;
+            color: white;
+            font-weight: 700;
+            cursor: pointer;
+        }
+        button:disabled { opacity: .5; cursor: wait; }
+        pre {
+            white-space: pre-wrap;
+            overflow-wrap: anywhere;
+            background: #080e1c;
+            border: 1px solid #263650;
+            border-radius: 8px;
+            padding: 18px;
+            color: #b9d5ed;
+            line-height: 1.6;
+        }
+        .download-button {
+    display: inline-block;
+    margin: 12px 0 20px;
+    padding: 13px 22px;
+    background: #0d9488;
+    border: 1px solid #2dd4bf;
+    border-radius: 8px;
+    color: white;
+    font-weight: 700;
+    text-decoration: none;
+    cursor: pointer;
+    transition: background 0.2s ease;
+}
+
+.download-button:hover {
+    background: #0f766e;
+}
+        .hidden { display: none; }
+        .back { display: inline-block; margin-bottom: 28px; }
+        .status { margin-top: 18px; color: #2dd4bf; }
+        @media(max-width: 600px) {
+            body { padding: 20px; }
+            .panel { padding: 18px; }
+        }
+    </style>
+</head>
+<body>
+<main>
+    <a class="back" href="/">← Back to Research Overview</a>
+
+    <p class="muted">TAINTEDPIXELS / RESEARCH WORKSPACE</p>
+    <h1 id="pageTitle">Video Processing</h1>
+    <p class="muted" id="pageDescription">
+        Upload a video to run your research pipeline.
+    </p>
+
+    <section class="panel">
+        <form id="processingForm">
+            <label for="video">Select video</label>
+            <input
+                id="video"
+                type="file"
+                accept="video/mp4,video/quicktime,video/x-msvideo,.mp4,.mov,.avi"
+                required
+            >
+
+            <label for="comparisonVideo">
+                Protected video (optional, for comparison)
+            </label>
+            <input
+                id="comparisonVideo"
+                type="file"
+                accept="video/mp4,video/quicktime,video/x-msvideo,.mp4,.mov,.avi"
+            >
+
+            <div id="detectionOptions">
+                <label for="detector">Detection model</label>
+                <select id="detector">
+                    <option value="npr">NPR Detector</option>
+                    <option value="deepfake-v2">DeepFake V2</option>
+                </select>
+
+                <label for="frames">Number of frames (1–200)</label>
+                <input id="frames" type="number" min="1" max="200" value="20">
+            </div>
+
+            <button id="submitButton" type="submit">
+                Run Detection
+            </button>
+
+            <p class="muted">
+                Maximum upload size: 500 MB. Processing time depends on video length and model.
+            </p>
+        </form>
+
+        <div id="status" class="status"></div>
+    </section>
+
+    <section id="resultPanel" class="panel hidden">
+        <h3>Processing Results</h3>
+
+	<div id="downloadContainer" class="hidden">
+        	<a id="downloadButton"
+           	class="download-button"
+           	href="#"
+           	download>
+            	Download Protected Video
+        	</a>
+    	</div>
+        <div id="comparisonResults" class="hidden">
+            <h3>Original vs Protected Comparison</h3>
+
+            <div class="comparison-grid">
+                <div class="comparison-card">
+                    <h4>Original Video</h4>
+                    <p>Mean Fake Score</p>
+                    <strong id="originalScore">-</strong>
+                    <p>Fake Rate</p>
+                    <strong id="originalRate">-</strong>
+                </div>
+
+                <div class="comparison-card">
+                    <h4>Protected Video</h4>
+                    <p>Mean Fake Score</p>
+                    <strong id="protectedScore">-</strong>
+                    <p>Fake Rate</p>
+                    <strong id="protectedRate">-</strong>
+                </div>
+            </div>
+
+            <h4>Mean Fake Score Comparison</h4>
+            <div class="score-bar">
+                <span>Original</span>
+                <div class="bar-track">
+                    <div id="originalBar" class="bar-fill"></div>
+                </div>
+                <strong id="originalBarValue">-</strong>
+            </div>
+
+            <div class="score-bar">
+                <span>Protected</span>
+                <div class="bar-track">
+                    <div id="protectedBar" class="bar-fill protected-fill"></div>
+                </div>
+                <strong id="protectedBarValue">-</strong>
+            </div>
+	                <div id="interpretationPanel" class="interpretation-panel">
+                <h4>Automatic Interpretation</h4>
+
+                <p id="scoreDirection">Waiting for comparison...</p>
+
+                <p id="classificationChange"></p>
+
+                <p class="research-disclaimer">
+                    Research note: A change in detector confidence does not
+                    independently demonstrate protection effectiveness.
+                    Results depend on the detector, its calibration, and
+                    the evaluated videos.
+                </p>
+            </div>
+        </div>
+
+        <pre id="result"></pre>
+    </section>
+</main>
+
+<script>
+    const params = new URLSearchParams(window.location.search);
+    const mode = params.get("mode") === "protect" ? "protect" : "detect";
+
+    const form = document.getElementById("processingForm");
+    const detectionOptions = document.getElementById("detectionOptions");
+    const button = document.getElementById("submitButton");
+    const statusBox = document.getElementById("status");
+    const resultPanel = document.getElementById("resultPanel");
+    const resultBox = document.getElementById("result");
+
+    if (mode === "protect") {
+        document.getElementById("pageTitle").textContent = "Video Protection";
+        document.getElementById("pageDescription").textContent =
+            "Apply the experimental TaintedPixels protection pipeline.";
+        detectionOptions.classList.add("hidden");
+        button.textContent = "Run Experimental Protection";
+    } else {
+        document.getElementById("pageTitle").textContent = "Video Detection";
+        document.getElementById("pageDescription").textContent =
+            "Evaluate a video using NPR or DeepFake V2.";
+        button.textContent = "Run Detection";
+    }
+    
+form.addEventListener("submit", async (event) => {
+    event.preventDefault();
+
+    const file = document.getElementById("video").files[0];
+    const comparisonFile =
+        document.getElementById("comparisonVideo").files[0];
+
+    if (!file) return;
+
+    if (file.size > 500 * 1024 * 1024 ||
+        (comparisonFile && comparisonFile.size > 500 * 1024 * 1024)) {
+        statusBox.textContent = "Each file must be smaller than 500 MB.";
+        return;
+    }
+
+    const detector = document.getElementById("detector").value;
+    const frames = document.getElementById("frames").value;
+
+    async function runDetection(videoFile) {
+        const data = new FormData();
+        data.append("file", videoFile);
+        data.append("detector", detector);
+        data.append("frames", frames);
+        data.append("batch_size", "8");
+
+        const response = await fetch("/detect", {
+            method: "POST",
+            body: data
+        });
+
+        const payload = await response.json();
+
+        if (!response.ok) {
+            throw new Error(payload.detail || "Detection failed.");
+        }
+
+        return payload;
+    }
+
+    button.disabled = true;
+    resultPanel.classList.add("hidden");
+    document.getElementById("comparisonResults").classList.add("hidden");
+    document.getElementById("downloadContainer").classList.add("hidden");
+
+    try {
+        let payload;
+
+        if (mode === "protect") {
+            const data = new FormData();
+            data.append("file", file);
+
+            statusBox.textContent = "Applying experimental protection...";
+
+            const response = await fetch("/protect", {
+                method: "POST",
+                body: data
+            });
+
+            payload = await response.json();
+
+            if (!response.ok) {
+                throw new Error(payload.detail || "Protection failed.");
+            }
+
+            if (payload.output_filename) {
+                const downloadButton =
+                    document.getElementById("downloadButton");
+
+                downloadButton.href =
+                    `/protect/download/${encodeURIComponent(payload.output_filename)}`;
+
+                downloadButton.download = payload.output_filename;
+
+                document.getElementById("downloadContainer")
+                    .classList.remove("hidden");
+            }
+
+            resultBox.textContent = JSON.stringify(payload, null, 2);
+
+        } else if (comparisonFile) {
+            statusBox.textContent = "Detecting original video...";
+
+            const originalResult = await runDetection(file);
+
+            statusBox.textContent = "Detecting protected video...";
+
+            const protectedResult = await runDetection(comparisonFile);
+
+            function displayScore(value) {
+                return Number(value).toExponential(3);
+            }
+
+            function displayRate(value) {
+                return (Number(value) * 100).toFixed(1) + "%";
+            }
+
+            function setBar(id, value) {
+                const percentage = Math.max(
+                    0,
+                    Math.min(100, Number(value) * 100)
+                );
+
+                document.getElementById(id).style.width =
+                    percentage + "%";
+            }
+
+            document.getElementById("originalScore").textContent =
+                displayScore(originalResult.mean_fake_score);
+
+            document.getElementById("protectedScore").textContent =
+                displayScore(protectedResult.mean_fake_score);
+
+            document.getElementById("originalRate").textContent =
+                displayRate(originalResult.fake_rate);
+
+            document.getElementById("protectedRate").textContent =
+                displayRate(protectedResult.fake_rate);
+
+            document.getElementById("originalBarValue").textContent =
+                displayScore(originalResult.mean_fake_score);
+
+            document.getElementById("protectedBarValue").textContent =
+                displayScore(protectedResult.mean_fake_score);
+
+            setBar("originalBar", originalResult.mean_fake_score);
+            setBar("protectedBar", protectedResult.mean_fake_score);
+	                // Automatic research interpretation
+            const originalScore = Number(originalResult.mean_fake_score);
+            const protectedScore = Number(protectedResult.mean_fake_score);
+
+            const originalRate = Number(originalResult.fake_rate);
+            const protectedRate = Number(protectedResult.fake_rate);
+
+            const scoreDirection =
+                document.getElementById("scoreDirection");
+
+            const classificationChange =
+                document.getElementById("classificationChange");
+
+            if (protectedScore < originalScore) {
+                scoreDirection.textContent =
+                    "The protected video has a lower mean fake score.";
+                scoreDirection.style.color = "#2dd4bf";
+            } else if (protectedScore > originalScore) {
+                scoreDirection.textContent =
+                    "The protected video has a higher mean fake score.";
+                scoreDirection.style.color = "#fbbf24";
+            } else {
+                scoreDirection.textContent =
+                    "Both videos have the same mean fake score.";
+                scoreDirection.style.color = "#b9d5ed";
+            }
+
+            if (originalRate === protectedRate) {
+                classificationChange.textContent =
+                    "Fake classification rate: unchanged (" +
+                    (originalRate * 100).toFixed(1) + "%).";
+            } else {
+                classificationChange.textContent =
+                    "Fake classification rate changed from " +
+                    (originalRate * 100).toFixed(1) + "% to " +
+                    (protectedRate * 100).toFixed(1) + "%.";
+            } 
+            document.getElementById("comparisonResults")
+                .classList.remove("hidden");
+
+            resultBox.textContent = JSON.stringify({
+                original: originalResult,
+                protected: protectedResult
+            }, null, 2);
+
+        } else {
+            statusBox.textContent = "Running detection...";
+
+            payload = await runDetection(file);
+
+            resultBox.textContent = JSON.stringify(payload, null, 2);
+        }
+
+        resultPanel.classList.remove("hidden");
+        statusBox.textContent = "Processing completed successfully.";
+
+    } catch (error) {
+        statusBox.textContent = "Error: " + error.message;
+    } finally {
+        button.disabled = false;
+    }
+});
+
+</script>
+</body>
+</html>

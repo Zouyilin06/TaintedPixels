@@ -1,0 +1,2 @@
+matched_pairs,score_increased,score_decreased,mean_score_change,median_score_change,wilcoxon_p,sign_test_p,newly_detected,no_longer_detected,mcnemar_exact_p
+10,5,5,-7.640980415501982e-07,-2.1728373944540426e-08,0.845703125,1.0,1,0,1.0

@@ -47,10 +47,3 @@ evaluation:
 output:
   save_metrics: true
   metrics_format: json
-
-{
-  "psnr": null,
-  "ssim": null,
-  "v_lpips": null,
-  "processing_time_seconds": null
-}

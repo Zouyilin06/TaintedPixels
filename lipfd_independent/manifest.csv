@@ -1,0 +1,11 @@
+clip_id,actor_id,source_file,source_url
+test_001,02,01-01-03-01-02-02-02.mp4,https://zenodo.org/records/1188976/files/Video_Speech_Actor_02.zip?download=1
+test_002,02,01-01-06-01-01-02-02.mp4,https://zenodo.org/records/1188976/files/Video_Speech_Actor_02.zip?download=1
+test_003,03,01-01-03-01-02-02-03.mp4,https://zenodo.org/records/1188976/files/Video_Speech_Actor_03.zip?download=1
+test_004,03,01-01-06-01-01-02-03.mp4,https://zenodo.org/records/1188976/files/Video_Speech_Actor_03.zip?download=1
+test_005,05,01-01-03-01-02-02-05.mp4,https://zenodo.org/records/1188976/files/Video_Speech_Actor_05.zip?download=1
+test_006,05,01-01-06-01-01-02-05.mp4,https://zenodo.org/records/1188976/files/Video_Speech_Actor_05.zip?download=1
+test_007,06,01-01-03-01-02-02-06.mp4,https://zenodo.org/records/1188976/files/Video_Speech_Actor_06.zip?download=1
+test_008,06,01-01-06-01-01-02-06.mp4,https://zenodo.org/records/1188976/files/Video_Speech_Actor_06.zip?download=1
+test_009,07,01-01-03-01-02-02-07.mp4,https://zenodo.org/records/1188976/files/Video_Speech_Actor_07.zip?download=1
+test_010,07,01-01-06-01-01-02-07.mp4,https://zenodo.org/records/1188976/files/Video_Speech_Actor_07.zip?download=1

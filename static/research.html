@@ -1,0 +1,200 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Experimental results | TaintedPixels</title><link rel="stylesheet" href="/static/css/style.css"></head><body><a class="skip" href="#main">Skip to content</a><header class="site-header"><div class="header-inner"><a class="wordmark" href="/" aria-label="TaintedPixels home"><span class="mark" aria-hidden="true"><i></i><i></i><i></i><i></i></span>TaintedPixels<span class="brand-period">.</span></a><nav aria-label="Main navigation"><a href="/">Overview</a><a href="/static/processing.html?mode=protect">Protection</a><a href="/static/processing.html?mode=detect">Detection</a><a href="/static/research.html" aria-current="page">Research</a></nav><span class="environment">Research build</span></div></header><main id="main" class="container"><div class="page-intro"><p class="kicker">Research record</p><h1>Experimental results</h1><p class="lede">Archived evaluations and reproducibility checks. These metrics describe the evaluated datasets, not real-world detector accuracy.</p></div><div class="research-layout"><aside class="research-toc" aria-label="Research sections"><a href="#experiments">Historical ECS</a><a href="#quality">Visual &amp; temporal quality</a><a href="#windowsValidation">Windows validation</a><a href="#lipfdEvaluation">LipFD evaluation</a></aside><div class="research-content"><article class="research-section" id="experiments">
+<div class="panel-heading">
+<div>
+
+<h2>Historical ECS Experiment Metrics</h2>
+</div>
+
+</div>
+<div class="metric-list">
+<div class="metric-row">
+<span>Video Pairs Evaluated</span>
+<strong id="videoPairs">Loading...</strong>
+</div>
+<div class="metric-row">
+<span>Detector Evaluations</span>
+<strong id="detectorEvaluations">Loading...</strong>
+</div>
+<div class="metric-row">
+<span>NPR Confidence (Original)</span>
+<strong id="nprOriginal">Loading...</strong>
+</div>
+<div class="metric-row">
+<span>NPR Confidence (Protected)</span>
+<strong id="nprProtected">Loading...</strong>
+</div>
+<div class="metric-row">
+<span>DeepFake V2 (Original)</span>
+<strong id="v2Original">Loading...</strong>
+</div>
+<div class="metric-row">
+<span>DeepFake V2 (Protected)</span>
+<strong id="v2Protected">Loading...</strong>
+</div>
+<div class="metric-row">
+<span>FF++ NPR ROC-AUC (processed genuine inputs)</span>
+<strong id="ffppNprAuc">Loading...</strong>
+</div>
+<div class="metric-row">
+<span>MuseTalk NPR ROC-AUC</span>
+<strong id="musetalkNprAuc">Loading...</strong>
+</div>
+</div>
+</article><div id="quality" class="quality-grid"><article class="research-section">
+<div class="panel-heading">
+<div>
+
+<h2>Visual Quality</h2>
+</div>
+
+</div>
+<div class="metric-list">
+<div class="metric-row">
+<span>Video Pairs</span>
+<strong id="visualPairs">Loading...</strong>
+</div>
+<div class="metric-row">
+<span>Frames Evaluated</span>
+<strong id="visualFrames">Loading...</strong>
+</div>
+<div class="metric-row">
+<span>Mean PSNR</span>
+<strong id="visualPSNR">Loading...</strong>
+</div>
+<div class="metric-row">
+<span>Mean SSIM</span>
+<strong id="visualSSIM">Loading...</strong>
+</div>
+</div>
+<div class="detector-summary">
+
+<p>PSNR and SSIM measure structural similarity between original-input and protected-input MuseTalk outputs.</p>
+</div>
+</article><article class="research-section">
+<div class="panel-heading">
+<div>
+
+<h2>SyncNet Evaluation</h2>
+</div>
+
+</div>
+<div class="metric-list">
+<div class="metric-row">
+<span>Original · 0 ms</span>
+<strong id="syncOriginal0">Loading...</strong>
+</div>
+<div class="metric-row">
+<span>Protected · 0 ms</span>
+<strong id="syncProtected0">Loading...</strong>
+</div>
+<div class="metric-row">
+<span>Original · 200 ms</span>
+<strong id="syncOriginal200">Loading...</strong>
+</div>
+<div class="metric-row">
+<span>Protected · 200 ms</span>
+<strong id="syncProtected200">Loading...</strong>
+</div>
+<div class="metric-row">
+<span>Original · 400 ms</span>
+<strong id="syncOriginal400">Loading...</strong>
+</div>
+<div class="metric-row">
+<span>Protected · 400 ms</span>
+<strong id="syncProtected400">Loading...</strong>
+</div>
+</div>
+<div class="detector-summary">
+
+<p>Exploratory SyncNet measurements using a training-derived checkpoint and approximate preprocessing.</p>
+</div>
+</article><article class="research-section">
+<div class="panel-heading">
+<div>
+
+<h2>Optical Flow</h2>
+</div>
+
+</div>
+<div class="metric-list">
+<div class="metric-row">
+<span>Video Pairs</span>
+<strong id="flowPairs">Loading...</strong>
+</div>
+<div class="metric-row">
+<span>Mean Flow · Original</span>
+<strong id="flowOriginalMean">Loading...</strong>
+</div>
+<div class="metric-row">
+<span>Mean Flow · Protected</span>
+<strong id="flowProtectedMean">Loading...</strong>
+</div>
+<div class="metric-row">
+<span>Flow Std · Original</span>
+<strong id="flowOriginalStd">Loading...</strong>
+</div>
+<div class="metric-row">
+<span>Flow Std · Protected</span>
+<strong id="flowProtectedStd">Loading...</strong>
+</div>
+<div class="metric-row">
+<span>Mean P95 Flow · Original</span>
+<strong id="flowOriginalP95">Loading...</strong>
+</div>
+<div class="metric-row">
+<span>Mean P95 Flow · Protected</span>
+<strong id="flowProtectedP95">Loading...</strong>
+</div>
+</div>
+<div class="detector-summary">
+
+<p>Optical flow describes frame-to-frame motion. It does not independently establish temporal consistency or flicker.</p>
+</div>
+</article></div><section class="research-section" id="windowsValidation">
+<div class="panel-heading">
+<div>
+
+<h2>Windows Detector Validation</h2>
+</div>
+
+</div>
+<p class="panel-description">
+        NVIDIA RTX 4060 Laptop GPU.
+        Matched c40 FaceForensics++ inputs and
+        25 paired MuseTalk samples.
+    </p>
+<div id="windowsMetrics">Loading validation results...</div>
+<div class="detector-summary">
+
+<p>
+            Both detectors showed limited discrimination.
+            Protection effectiveness has not been established.
+            Historical ECS results used differently processed
+            genuine-video inputs.
+        </p>
+</div>
+</section><section class="research-section" id="lipfdEvaluation">
+<div class="panel-heading">
+<div>
+
+<h2>LipFD Audio-Visual Evaluation</h2>
+</div>
+
+</div>
+<p class="panel-description">
+        75 videos, 25 matched source clips,
+        and 750 audio-visual windows.
+    </p>
+<div class="metric-list" id="lipfdMetrics">
+        Loading LipFD results...
+    </div>
+<div class="detector-summary">
+
+<p>
+            Protection increased LipFD scores in most pairs.
+            However, all generated videos remained below
+            the default classification threshold.
+            Operational effectiveness is not established.
+        </p>
+</div>
+</section></div></div></main><footer class="site-footer"><div><span>TaintedPixels</span><span>Experimental research · Not a production security system</span></div></footer><script src="/static/js/dashboard.js" defer></script></body></html>

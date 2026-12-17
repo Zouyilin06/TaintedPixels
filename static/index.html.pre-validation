@@ -1,0 +1,441 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>TaintedPixels | Research Dashboard</title>
+    <link rel="stylesheet" href="/static/css/style.css">
+    <script src="https://unpkg.com/lucide@latest"></script>
+</head>
+<body>
+
+<div class="app-container">
+
+    <aside class="sidebar">
+        <div class="brand">
+            <i data-lucide="shield-check"></i>
+        </div>
+
+        <nav class="side-nav">
+            <a href="#" class="nav-item active" title="Overview">
+                <i data-lucide="layout-dashboard"></i>
+            </a>
+            <a href="#processing" class="nav-item" title="Video Processing">
+                <i data-lucide="video"></i>
+            </a>
+            <a href="#detection" class="nav-item" title="Detection">
+                <i data-lucide="scan-search"></i>
+            </a>
+            <a href="#experiments" class="nav-item" title="Experiments">
+                <i data-lucide="chart-no-axes-combined"></i>
+            </a>
+            <a href="#history" class="nav-item" title="History">
+                <i data-lucide="history"></i>
+            </a>
+        </nav>
+
+        <div class="sidebar-bottom">
+            <a href="#system" class="nav-item" title="System">
+                <i data-lucide="settings"></i>
+            </a>
+        </div>
+    </aside>
+
+    <main class="main-content">
+
+        <header class="topbar">
+            <div class="brand-title">
+                <span class="brand-name">TAINTEDPIXELS</span>
+                <span class="brand-subtitle">RESEARCH PLATFORM</span>
+            </div>
+
+            <div class="topbar-right">
+                <span class="system-status">
+                    <span class="status-dot"></span>
+                    System Online
+                </span>
+                <div class="user-avatar">TP</div>
+            </div>
+        </header>
+
+        <section class="page-heading">
+            <div>
+                <p class="eyebrow">RESEARCH WORKSPACE / OVERVIEW</p>
+                <h1>Research Overview</h1>
+                <p class="page-description">
+                    Deepfake protection, generation, and detection research.
+                </p>
+            </div>
+            <div class="date-label">
+                <i data-lucide="calendar-days"></i>
+                <span>Research Dashboard</span>
+            </div>
+        </section>
+
+        <section class="stats-grid">
+            <article class="stat-card">
+                <div class="stat-icon cyan">
+                    <i data-lucide="video"></i>
+                </div>
+                <div>
+                    <p class="stat-label">MuseTalk Videos</p>
+                    <h2>50</h2>
+                    <span class="stat-note">25 original · 25 protected</span>
+                </div>
+            </article>
+
+            <article class="stat-card">
+                <div class="stat-icon teal">
+                    <i data-lucide="shield-check"></i>
+                </div>
+                <div>
+                    <p class="stat-label">Protected Samples</p>
+                    <h2>25</h2>
+                    <span class="stat-note">Experimental pipeline</span>
+                </div>
+            </article>
+
+            <article class="stat-card">
+                <div class="stat-icon blue">
+                    <i data-lucide="scan-search"></i>
+                </div>
+                <div>
+                    <p class="stat-label">Detection Models</p>
+                    <h2>02</h2>
+                    <span class="stat-note">NPR · DeepFake V2</span>
+                </div>
+            </article>
+
+            <article class="stat-card">
+                <div class="stat-icon amber">
+                    <i data-lucide="cpu"></i>
+                </div>
+                <div>
+                    <p class="stat-label">Compute Platform</p>
+                    <h2>V100</h2>
+                    <span class="stat-note">32 GB GPU memory</span>
+                </div>
+            </article>
+        </section>
+
+        <section class="dashboard-grid">
+
+            <article class="panel workflow-panel">
+                <div class="panel-heading">
+                    <div>
+                        <p class="eyebrow">PIPELINE</p>
+                        <h3>Research Workflow</h3>
+                    </div>
+                    <i data-lucide="workflow" class="heading-icon"></i>
+                </div>
+
+                <div class="workflow-list">
+                    <div class="workflow-step">
+                        <span class="step-number">01</span>
+                        <div>
+                            <strong>Dataset Preparation</strong>
+                            <p>RAVDESS and FaceForensics++</p>
+                        </div>
+                        <span class="step-status completed">Complete</span>
+                    </div>
+
+                    <div class="workflow-step">
+                        <span class="step-number">02</span>
+                        <div>
+                            <strong>Video Protection</strong>
+                            <p>Experimental perturbation pipeline</p>
+                        </div>
+                        <span class="step-status completed">Tested</span>
+                    </div>
+
+                    <div class="workflow-step">
+                        <span class="step-number">03</span>
+                        <div>
+                            <strong>MuseTalk Generation</strong>
+                            <p>Original and protected inputs</p>
+                        </div>
+                        <span class="step-status completed">Complete</span>
+                    </div>
+
+                    <div class="workflow-step">
+                        <span class="step-number">04</span>
+                        <div>
+                            <strong>Deepfake Detection</strong>
+                            <p>NPR and DeepFake V2 evaluation</p>
+                        </div>
+                        <span class="step-status completed">Complete</span>
+                    </div>
+                </div>
+            </article>
+
+            <article class="panel detector-panel" id="detection">
+                <div class="panel-heading">
+                    <div>
+                        <p class="eyebrow">ANALYSIS</p>
+                        <h3>Detection Models</h3>
+                    </div>
+                    <i data-lucide="activity" class="heading-icon"></i>
+                </div>
+
+                <div class="detector-item">
+                    <div class="detector-info">
+                        <span class="detector-dot cyan-dot"></span>
+                        <strong>NPR Detector</strong>
+                    </div>
+                    <span class="model-tag">Available</span>
+                </div>
+
+                <div class="detector-item">
+                    <div class="detector-info">
+                        <span class="detector-dot teal-dot"></span>
+                        <strong>DeepFake V2</strong>
+                    </div>
+                    <span class="model-tag">Available</span>
+                </div>
+
+                <div class="detector-summary">
+                    <i data-lucide="info"></i>
+                    <p>
+                        Detection scores are model outputs and should not
+                        be interpreted as verified ground-truth accuracy.
+                    </p>
+                </div>
+            </article>
+
+        </section>
+
+        <section class="bottom-grid">
+
+            <article class="panel" id="processing">
+                <div class="panel-heading">
+                    <div>
+                        <p class="eyebrow">OPERATIONS</p>
+                        <h3>Video Processing</h3>
+                    </div>
+                    <i data-lucide="clapperboard" class="heading-icon"></i>
+                </div>
+
+                <p class="panel-description">
+                    Access the processing tools for your research pipeline.
+                </p>
+
+                <div class="action-list">
+                    <a href="/static/processing.html?mode=detect" class="action-link">
+                        <span class="action-icon">
+                            <i data-lucide="scan-search"></i>
+                        </span>
+                        <span>
+                            <strong>Video Detection</strong>
+                            <small>Run NPR or DeepFake V2</small>
+                        </span>
+                        <i data-lucide="arrow-up-right"></i>
+                    </a>
+
+                    <a href="/static/processing.html?mode=protect" class="action-link">
+                        <span class="action-icon">
+                            <i data-lucide="shield-check"></i>
+                        </span>
+                        <span>
+                            <strong>Video Protection</strong>
+                            <small>Apply experimental protection</small>
+                        </span>
+                        <i data-lucide="arrow-up-right"></i>
+                    </a>
+                </div>
+            </article>
+
+            <article class="panel" id="experiments">
+                <div class="panel-heading">
+                    <div>
+                        <p class="eyebrow">EVALUATION</p>
+                        <h3>Experiment Metrics</h3>
+                    </div>
+                    <i data-lucide="chart-no-axes-combined" class="heading-icon"></i>
+                </div>
+<div class="metric-list">
+
+    <div class="metric-row">
+        <span>Video Pairs Evaluated</span>
+        <strong id="videoPairs">Loading...</strong>
+    </div>
+
+    <div class="metric-row">
+        <span>Detector Evaluations</span>
+        <strong id="detectorEvaluations">Loading...</strong>
+    </div>
+
+    <div class="metric-row">
+        <span>NPR Confidence (Original)</span>
+        <strong id="nprOriginal">Loading...</strong>
+    </div>
+
+    <div class="metric-row">
+        <span>NPR Confidence (Protected)</span>
+        <strong id="nprProtected">Loading...</strong>
+    </div>
+
+    <div class="metric-row">
+        <span>DeepFake V2 (Original)</span>
+        <strong id="v2Original">Loading...</strong>
+    </div>
+
+    <div class="metric-row">
+        <span>DeepFake V2 (Protected)</span>
+        <strong id="v2Protected">Loading...</strong>
+    </div>
+
+    <div class="metric-row">
+        <span>FF++ NPR ROC-AUC</span>
+        <strong id="ffppNprAuc">Loading...</strong>
+    </div>
+
+    <div class="metric-row">
+        <span>MuseTalk NPR ROC-AUC</span>
+        <strong id="musetalkNprAuc">Loading...</strong>
+    </div>
+
+</div>
+                </div>
+            </article>
+
+        </section>
+
+        <section class="dashboard-grid evaluation-details" id="evaluation-details">
+
+            <!-- Visual Quality -->
+            <article class="panel">
+                <div class="panel-heading">
+                    <div>
+                        <p class="eyebrow">IMAGE QUALITY</p>
+                        <h3>Visual Quality</h3>
+                    </div>
+                    <i data-lucide="image" class="heading-icon"></i>
+                </div>
+
+                <div class="metric-list">
+                    <div class="metric-row">
+                        <span>Video Pairs</span>
+                        <strong id="visualPairs">Loading...</strong>
+                    </div>
+                    <div class="metric-row">
+                        <span>Frames Evaluated</span>
+                        <strong id="visualFrames">Loading...</strong>
+                    </div>
+                    <div class="metric-row">
+                        <span>Mean PSNR</span>
+                        <strong id="visualPSNR">Loading...</strong>
+                    </div>
+                    <div class="metric-row">
+                        <span>Mean SSIM</span>
+                        <strong id="visualSSIM">Loading...</strong>
+                    </div>
+                </div>
+
+                <div class="detector-summary">
+                    <i data-lucide="info"></i>
+                    <p>PSNR and SSIM measure structural similarity between original-input and protected-input MuseTalk outputs.</p>
+                </div>
+            </article>
+
+            <!-- Audio-Visual Synchronization -->
+            <article class="panel">
+                <div class="panel-heading">
+                    <div>
+                        <p class="eyebrow">AUDIO-VISUAL ANALYSIS</p>
+                        <h3>SyncNet Evaluation</h3>
+                    </div>
+                    <i data-lucide="audio-lines" class="heading-icon"></i>
+                </div>
+
+                <div class="metric-list">
+                    <div class="metric-row">
+                        <span>Original · 0 ms</span>
+                        <strong id="syncOriginal0">Loading...</strong>
+                    </div>
+                    <div class="metric-row">
+                        <span>Protected · 0 ms</span>
+                        <strong id="syncProtected0">Loading...</strong>
+                    </div>
+                    <div class="metric-row">
+                        <span>Original · 200 ms</span>
+                        <strong id="syncOriginal200">Loading...</strong>
+                    </div>
+                    <div class="metric-row">
+                        <span>Protected · 200 ms</span>
+                        <strong id="syncProtected200">Loading...</strong>
+                    </div>
+                    <div class="metric-row">
+                        <span>Original · 400 ms</span>
+                        <strong id="syncOriginal400">Loading...</strong>
+                    </div>
+                    <div class="metric-row">
+                        <span>Protected · 400 ms</span>
+                        <strong id="syncProtected400">Loading...</strong>
+                    </div>
+                </div>
+
+                <div class="detector-summary">
+                    <i data-lucide="info"></i>
+                    <p>Exploratory SyncNet measurements using a training-derived checkpoint and approximate preprocessing.</p>
+                </div>
+            </article>
+
+            <!-- Temporal Consistency -->
+            <article class="panel">
+                <div class="panel-heading">
+                    <div>
+                        <p class="eyebrow">TEMPORAL ANALYSIS</p>
+                        <h3>Optical Flow</h3>
+                    </div>
+                    <i data-lucide="activity" class="heading-icon"></i>
+                </div>
+
+                <div class="metric-list">
+                    <div class="metric-row">
+                        <span>Video Pairs</span>
+                        <strong id="flowPairs">Loading...</strong>
+                    </div>
+                    <div class="metric-row">
+                        <span>Mean Flow · Original</span>
+                        <strong id="flowOriginalMean">Loading...</strong>
+                    </div>
+                    <div class="metric-row">
+                        <span>Mean Flow · Protected</span>
+                        <strong id="flowProtectedMean">Loading...</strong>
+                    </div>
+                    <div class="metric-row">
+                        <span>Flow Std · Original</span>
+                        <strong id="flowOriginalStd">Loading...</strong>
+                    </div>
+                    <div class="metric-row">
+                        <span>Flow Std · Protected</span>
+                        <strong id="flowProtectedStd">Loading...</strong>
+                    </div>
+                    <div class="metric-row">
+                        <span>Mean P95 Flow · Original</span>
+                        <strong id="flowOriginalP95">Loading...</strong>
+                    </div>
+                    <div class="metric-row">
+                        <span>Mean P95 Flow · Protected</span>
+                        <strong id="flowProtectedP95">Loading...</strong>
+                    </div>
+                </div>
+
+                <div class="detector-summary">
+                    <i data-lucide="info"></i>
+                    <p>Optical flow describes frame-to-frame motion. It does not independently establish temporal consistency or flicker.</p>
+                </div>
+            </article>
+
+        </section>
+	<footer class="footer">
+    <span>TAINTEDPIXELS RESEARCH PLATFORM</span>
+    <span>Experimental research · Not a production security system</span>
+</footer>	
+
+    </main>
+</div>
+
+<script src="/static/js/dashboard.js"></script>
+</body>
+</html>
