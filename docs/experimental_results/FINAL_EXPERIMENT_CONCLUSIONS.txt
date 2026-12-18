@@ -1,0 +1,80 @@
+﻿TAINTEDPIXELS - EXPERIMENTAL REPRODUCTION
+
+ENVIRONMENT
+GPU: NVIDIA RTX 4060 Laptop GPU
+VRAM: 8 GB
+PyTorch: 2.0.1+cu118
+Optimization: Adam, 120 steps
+Epsilon: 0.25
+
+FACEFORENSICS++ BASELINE
+20 authentic videos
+20 Deepfakes c40 manipulated videos
+
+NPR resized AUC: 0.5225
+3090 checkpoint resized AUC: 0.5350
+NPR native resolution AUC: 0.5200
+
+FACEFORENSICS++ MUSETALK PILOT
+5 genuine videos
+5 unprotected-input forgeries
+5 protected-input forgeries
+
+NPR:
+All five fake scores decreased after protection.
+Two-sided sign test p = 0.0625.
+
+Deepfake V2:
+Mean fake score 0.728946 to 0.729920.
+Two-sided sign test p = 1.000.
+
+LipFD:
+Mean fake score 0.000566 to 0.000787.
+Two-sided sign test p = 0.375.
+
+ABLATION STUDY
+4 source clips x 4 configurations = 16 runs.
+All runs completed on CUDA.
+Each run processed 240 frames with 120 optimization steps.
+
+Full:
+PSNR 37.9545
+SSIM 0.960631
+LPIPS 0.002316
+Runtime 66.5027 seconds
+
+Without face allocation:
+PSNR 37.9857
+SSIM 0.960646
+LPIPS 0.002326
+Runtime 66.6180 seconds
+
+Without motion scaling:
+PSNR 37.9568
+SSIM 0.960620
+LPIPS 0.002358
+Runtime 27.9871 seconds
+
+Without visibility loss:
+PSNR 27.2599
+SSIM 0.707086
+LPIPS 0.106941
+Runtime 66.6268 seconds
+
+CONCLUSIONS
+Visibility loss substantially preserves visual quality.
+Motion scaling substantially increases processing time.
+Face allocation has limited measured impact on global
+visual quality in this small ablation experiment.
+
+LIMITATIONS
+The implementation is an experimental reproduction.
+The detector baseline exhibits weak discrimination.
+Downstream protection effectiveness is not established.
+Samples are limited to small experimental subsets.
+The MuseTalk pilot uses lip-sync manipulation rather
+than a conventional face-swap reproduction.
+LPIPS is sampled-frame LPIPS at 256x144 resolution.
+Exact paper-specific temporal LPIPS is not verified.
+Ablations evaluate visual quality and runtime, not
+downstream deepfake detection effectiveness.

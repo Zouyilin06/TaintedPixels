@@ -1,0 +1,26 @@
+﻿FaceForensics++ NPR validation
+
+Dataset:
+20 authentic videos
+20 Deepfakes c40 manipulated videos
+
+Resized NPR AUC: 0.5225
+Resized 3090 checkpoint AUC: 0.5350
+Native-resolution NPR AUC: 0.5200
+
+All configurations:
+Accuracy: 0.50
+Sensitivity: 0.00
+Specificity: 1.00
+
+Control test:
+Resized preprocessing: 1/2 correct
+Native preprocessing: 2/2 correct
+
+Conclusion:
+Native-resolution inference corrected the tested real
+control image misclassification but did not improve
+FaceForensics++ classification performance.
+
+Protection effectiveness cannot be established from
+these baseline detection results alone.

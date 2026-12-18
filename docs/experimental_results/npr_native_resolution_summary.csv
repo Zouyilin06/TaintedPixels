@@ -1,0 +1,2 @@
+checkpoint,preprocessing,videos,roc_auc,average_precision,accuracy,sensitivity,specificity,mean_logit_auc_diagnostic,true_negative,false_positive,false_negative,true_positive
+NPR.pth,native_resolution,40,0.52,0.5389036331595732,0.5,0.0,1.0,0.5225,20,0,20,0

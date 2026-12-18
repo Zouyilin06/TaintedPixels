@@ -1,0 +1,3 @@
+checkpoint,roc_auc,average_precision,accuracy,sensitivity,specificity
+NPR.pth,0.5225,0.5289466572181103,0.5,0.0,1.0
+model_epoch_last_3090.pth,0.5349999999999999,0.5714868439094445,0.5,0.0,1.0

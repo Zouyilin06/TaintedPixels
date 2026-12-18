@@ -1,0 +1,45 @@
+project:
+  name: TaintedPixels_FFPP
+  seed: 42
+environment:
+  device: cuda
+  gpu_model: NVIDIA GeForce RTX 4060 Laptop GPU
+  gpu_vram_gib: 8
+  precision: float32
+dataset:
+  num_clips: 4
+video:
+  width: 1280
+  height: 720
+  fps: 30
+  duration_seconds: 8
+  preserve_aspect_ratio: true
+  format: mp4
+audio:
+  format: wav
+  sample_rate: 16000
+  channels: 1
+  preserve_original_audio: false
+protection:
+  epsilon: 0.25
+  gaussian_sigma: 1.0
+  patch_size: 96
+  patch_stride: 32
+  stripe_period: 2.0
+optimization:
+  optimizer: adam
+  learning_rate: 0.009
+  max_steps: 120
+  tuning_frames: 6
+evaluation:
+  psnr: true
+  ssim: true
+  v_lpips: true
+  processing_time: true
+output:
+  save_metrics: true
+  metrics_format: json
+ablation:
+  face_allocation: true
+  motion_scaling: true
+  visibility_loss: true
