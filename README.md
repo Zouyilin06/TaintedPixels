@@ -29,4 +29,7 @@ on an official FaceForensics++ test subset.
 
 See [Detector Evaluation Results](docs/experimental_results/detector_improvement/DETECTOR_EVALUATION.md).
 
-Xception-c40 evaluation is pending.
+Xception-c40 evaluation is complete: 57.50% accuracy,
+100% recall, 15% specificity and 64.00% ROC-AUC
+on the 40-video official FF++ test subset.
+The adapted evaluation uses OpenCV Haar face detection.

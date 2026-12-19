@@ -40,7 +40,7 @@ been independently established.
 | NPR | 50.00% | 0.00% | 0.00% | 100.00% | 0.00% | 43.25% |
 | V2 full frame | 50.00% | 50.00% | 100.00% | 0.00% | 66.67% | 57.75% |
 | V2 face crop | 52.50% | 100.00% | 5.00% | 100.00% | 9.52% | 48.00% |
-| Xception-c40 | Pending | Pending | Pending | Pending | Pending | Pending |
+| Xception-c40 (Haar) | 57.50% | 54.05% | 100.00% | 15.00% | 70.18% | 64.00% |
 
 ## Evaluation Protocol
 
@@ -77,18 +77,41 @@ classification performance on the original subset.
 - Protection effectiveness cannot be established from unreliable
   detector scores alone.
 
-## Pending Experiment
+## Completed Xception-c40 Experiment
 
-Evaluate the FaceForensics++ Xception-c40 checkpoint on the
-same official test subset once the checkpoint is available.
+- Official FaceForensics++ c40 checkpoint.
+- All 276 pretrained tensors loaded strictly.
+- No missing, unexpected or mismatched weight tensors.
+- RGB face crops resized to 299 x 299.
+- OpenCV Haar detector substituted for official Dlib detection.
+- Square face bounding boxes enlarged by a factor of 1.3.
+- Normalization mean and standard deviation: 0.5 per channel.
+- Successfully detected 772 of 800 sampled faces.
+- All 40 videos included in video-level evaluation.
+- Mean frame probability and fixed threshold of 0.5.
+- CUDA inference time: 4.11 seconds.
+- Accuracy: 57.50%.
+- ROC-AUC: 64.00%.
+- False positive rate: 85.00%.
+
+Xception achieved the highest measured accuracy and ROC-AUC
+among the four tested configurations. However, it incorrectly
+classified 17 of 20 genuine videos as manipulated.
+
+The face detector substitution and incomplete frame coverage
+are additional limitations of this adapted evaluation.
+
+Results and figures are available in the xception_c40 directory.
 
 ## Conclusion
 
 The visual detector evaluation pipeline is operational.
 However, the tested detectors have not demonstrated reliable
 classification on the selected FaceForensics++ test subset.
-The Xception experiment is intended to investigate whether
-a dataset-matched detector improves performance.
+Xception-c40 improved the measured accuracy and ROC-AUC,
+but its high false-positive rate prevents reliable standalone
+classification. Results remain exploratory and do not establish
+downstream protection effectiveness.
 
 ## Experimental Evidence
 

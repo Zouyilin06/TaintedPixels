@@ -1,0 +1,2 @@
+detector,accuracy,precision,recall,specificity,f1,roc_auc,average_precision,tn,fp,fn,tp
+xception_c40_haar,0.575,0.5405405405405406,1.0,0.15,0.7017543859649122,0.6399999999999999,0.6668489358839791,3,17,0,20
