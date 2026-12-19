@@ -1,0 +1,8 @@
+experiment,source,accuracy,precision,recall,specificity,false_positive_rate,f1_score,roc_auc,average_precision,method,videos,groups,balanced_accuracy,raw_score_auc,detector,f1,tn,fp,fn,tp
+Original subset - Full frame,results/detector_improvement/v2_baseline/summary.csv,0.5,0.5,1.0,0.0,1.0,0.6666666666666666,0.5475,0.5925365961303195,,,,,,,,,,,
+Original subset - Face crop,results/detector_improvement/v2_face_crop/summary.csv,0.55,0.625,0.25,0.85,0.15,0.35714285714285715,0.5325000000000001,0.6309340389258683,,,,,,,,,,,
+Grouped threshold calibration,results/detector_improvement/threshold_calibration/calibration_summary.csv,0.475,0.4782608695652174,0.55,0.4,0.6,0.5116279069767442,,,full_frame,40,10,0.47500000000000003,0.5475,,,,,,
+Grouped threshold calibration,results/detector_improvement/threshold_calibration/calibration_summary.csv,0.55,0.75,0.15,0.95,0.05,0.25,,,face_crop,40,10,0.5499999999999999,0.5325000000000001,,,,,,
+Official test subset,results/detector_improvement/official_test/official_test_summary.csv,0.5,0.0,0.0,1.0,,,0.4325,0.47239761510686035,,,,,,npr,0.0,20,0,20,0
+Official test subset,results/detector_improvement/official_test/official_test_summary.csv,0.5,0.5,1.0,0.0,,,0.5775,0.5938360515676693,,,,,,v2_full,0.6666666666666666,0,20,0,20
+Official test subset,results/detector_improvement/official_test/official_test_summary.csv,0.525,1.0,0.05,1.0,,,0.48,0.5789100581540831,,,,,,v2_crop,0.09523809523809523,20,0,19,1
