@@ -74,6 +74,8 @@ def main():
     parser.add_argument("--config", type=Path, default=ROOT / "configs/default.yaml")
     parser.add_argument("--musetalk-python", default=os.environ.get("TP_MUSETALK_PYTHON", PYTHON))
     parser.add_argument("--output-dir", type=Path, default=Path("results/batch"))
+    parser.add_argument("--skip-control", action="store_true",
+                        help="Skip the re-encoding control arm (not recommended for paired comparisons).")
 
     args = parser.parse_args()
 
@@ -101,7 +103,9 @@ def main():
     stem = video.stem
 
     protected_video = protected_dir / f"{stem}_protected.mp4"
+    control_video = protected_dir / f"{stem}_encoding_control.mp4"
     direct_fake = forged_dir / f"{stem}_direct_fake.mp4"
+    control_fake = forged_dir / f"{stem}_control_fake.mp4"
     protected_fake = forged_dir / f"{stem}_protected_fake.mp4"
 
     print("Input video:", video)
@@ -157,6 +161,46 @@ def main():
         "Generating fake from protected video",
     )
 
+    if not args.skip_control:
+        import yaml
+        from protect.video import load_video, save_video
+
+        cfg = yaml.safe_load(config.read_text(encoding="utf-8"))
+        video_cfg = cfg.get("video", {})
+        src_frames, src_fps = load_video(video)
+        save_video(
+            src_frames,
+            control_video,
+            src_fps,
+            source_path=video,
+            crf=video_cfg.get("crf", 16),
+            pix_fmt=video_cfg.get("pix_fmt", "yuv420p"),
+        )
+        run_command(
+            [
+                args.musetalk_python, "eval/forge.py",
+                "--tool", "musetalk",
+                "--video", str(control_video),
+                "--audio", str(audio),
+                "--out", str(control_fake),
+            ],
+            "Generating fake from re-encoding control video",
+        )
+
+    artifact_cmd = [
+        PYTHON, "-m", "eval.artifact_metrics",
+        "--source", str(video),
+        "--protected", str(protected_video),
+        "--direct-fake", str(direct_fake),
+        "--protected-fake", str(protected_fake),
+    ]
+    artifact_json = output_dir / "artifact_metrics.json"
+    artifact_cmd += ["--output-json", str(artifact_json)]
+    if not args.skip_control:
+        artifact_cmd += ["--control-fake", str(control_fake)]
+    run_command(artifact_cmd, "Computing asymmetric artifact amplification metrics")
+    artifacts = json.loads(artifact_json.read_text(encoding="utf-8"))
+
     row = {
         "source_video": str(video),
         "audio": str(audio),
@@ -167,14 +211,23 @@ def main():
         "source_protected_psnr": quality["psnr"],
         "source_protected_ssim": quality["ssim"],
         "source_protected_v_lpips": quality["v_lpips"],
+        "stripe_amplification_ratio": artifacts["stripe_amplification_ratio"],
+        "chroma_amplification_ratio": artifacts["chroma_amplification_ratio"],
+        "mse_amplification_ratio": artifacts["mse_amplification_ratio"],
+        "flicker_delta": artifacts["flicker_delta"],
     }
+    if not args.skip_control:
+        row["net_stripe_over_control"] = artifacts["net_stripe_over_control"]
+        row["net_chroma_over_control"] = artifacts["net_chroma_over_control"]
+        row["net_mse_over_control"] = artifacts["net_mse_over_control"]
 
-    # Run both detectors on both generated videos.
+    # Run both detectors on direct, control (if enabled), and protected generated videos.
+    fake_arms = [("direct", direct_fake), ("protected", protected_fake)]
+    if not args.skip_control:
+        fake_arms.insert(1, ("control", control_fake))
+
     for detector in ("npr", "deepfake-v2"):
-        for label, fake_video in (
-            ("direct", direct_fake),
-            ("protected", protected_fake),
-        ):
+        for label, fake_video in fake_arms:
             output = run_command(
                 [
                     PYTHON, "eval/detect.py",

@@ -33,6 +33,22 @@ PREPROCESS = transforms.Compose([
     ),
 ])
 
+# Native-resolution preprocessing preserves 2x2 pixel neighbor correlations
+# required by NPR's upsampling artifact detector.
+NATIVE_PREPROCESS = transforms.Compose([
+    transforms.ToTensor(),
+    transforms.Normalize(
+        mean=[0.485, 0.456, 0.406],
+        std=[0.229, 0.224, 0.225],
+    ),
+])
+
+
+def trim_even(tensor):
+    """Trim trailing odd row/column so NPR's 2x2 interpolation matches dimensions."""
+    h, w = tensor.shape[-2:]
+    return tensor[..., :h - (h % 2), :w - (w % 2)]
+
 
 def load_model(device):
     checkpoint = torch.load(MODEL_PATH, map_location="cpu")
@@ -51,7 +67,7 @@ def load_model(device):
     return model
 
 
-def extract_frames(video_path, num_frames):
+def extract_frames(video_path, num_frames, native_resolution=False):
     cap = cv2.VideoCapture(str(video_path))
 
     if not cap.isOpened():
@@ -69,6 +85,7 @@ def extract_frames(video_path, num_frames):
         dtype=int,
     )
 
+    transform = NATIVE_PREPROCESS if native_resolution else PREPROCESS
     frames = []
 
     for index in indices:
@@ -77,7 +94,10 @@ def extract_frames(video_path, num_frames):
 
         if success:
             frame = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
-            frames.append(PREPROCESS(Image.fromarray(frame)))
+            tensor = transform(Image.fromarray(frame))
+            if native_resolution:
+                tensor = trim_even(tensor)
+            frames.append(tensor)
 
     cap.release()
 
@@ -87,9 +107,10 @@ def extract_frames(video_path, num_frames):
     return frames
 
 
-def detect(video_path, model, device, num_frames=5, batch_size=8):
-    frames = extract_frames(video_path, num_frames)
+def detect(video_path, model, device, num_frames=5, batch_size=8, native_resolution=False):
+    frames = extract_frames(video_path, num_frames, native_resolution=native_resolution)
     scores = []
+    logits_all = []
 
     with torch.inference_mode():
         for start in range(0, len(frames), batch_size):
@@ -100,16 +121,21 @@ def detect(video_path, model, device, num_frames=5, batch_size=8):
             logits = model(batch).flatten()
             probabilities = torch.sigmoid(logits)
 
+            logits_all.extend(logits.cpu().tolist())
             scores.extend(probabilities.cpu().tolist())
 
     fake_rate = sum(score >= 0.5 for score in scores) / len(scores)
     mean_confidence = sum(scores) / len(scores)
+    mean_logit = sum(logits_all) / len(logits_all)
 
     return {
         "video": str(video_path),
         "frames_tested": len(scores),
+        "native_resolution": native_resolution,
         "fake_rate": fake_rate,
         "mean_fake_confidence": mean_confidence,
+        "mean_logit": mean_logit,
+        "frame_logits": logits_all,
         "frame_scores": scores,
     }
 
@@ -121,6 +147,12 @@ def main():
     parser.add_argument("--video", type=Path, required=True)
     parser.add_argument("--frames", type=int, default=5)
     parser.add_argument("--batch-size", type=int, default=8)
+    parser.add_argument(
+        "--native",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help="Use native-resolution preprocessing without Resize(256) (default: True).",
+    )
     args = parser.parse_args()
 
     if args.frames <= 0 or args.batch_size <= 0:
@@ -132,7 +164,7 @@ def main():
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
     print(f"Loading NPR checkpoint: {MODEL_PATH}")
-    print(f"Device: {device}")
+    print(f"Device: {device} | Native resolution: {args.native}")
 
     model = load_model(device)
     result = detect(
@@ -141,11 +173,13 @@ def main():
         device,
         num_frames=args.frames,
         batch_size=args.batch_size,
+        native_resolution=args.native,
     )
 
     print("\nNPR Results")
     print(f"Video: {result['video']}")
     print(f"Frames tested: {result['frames_tested']}")
+    print(f"Mean logit: {result['mean_logit']:.4f}")
     print(f"Mean fake confidence: {result['mean_fake_confidence']:.4f}")
     print(f"Fake rate: {result['fake_rate']:.2%}")
     print("Individual scores:", [

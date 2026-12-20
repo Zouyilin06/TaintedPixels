@@ -18,6 +18,8 @@ video:
   duration_seconds: 8
   preserve_aspect_ratio: true
   format: mp4
+  crf: 16
+  pix_fmt: yuv420p
 
 audio:
   format: wav
@@ -27,16 +29,27 @@ audio:
 
 protection:
   epsilon: 0.25
+  alpha: 3.5
+  s_in: 12.0
+  s_out: 0.8
   gaussian_sigma: 1.0
   patch_size: 96
   patch_stride: 32
-  stripe_period: 2.0
+  # Period >= 4 survives YUV 4:2:0 2x2 chroma subsampling (period=2 cancels to zero).
+  stripe_period: 4.0
+  orientation: vertical
+  motion_gamma: 0.35
 
 optimization:
   optimizer: adam
-  learning_rate: 0.009
+  learning_rate: 0.002
   max_steps: 120
   tuning_frames: 6
+  lambda_d: 3.0
+  lambda_s: 1.0
+  lambda_v: 1.0
+  adaptive_budgets: true
+  coordinate_descent: true
 
 evaluation:
   psnr: true

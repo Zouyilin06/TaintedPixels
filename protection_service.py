@@ -41,11 +41,14 @@ def run_protection(video_path: Path):
 
         output_frames, report = protect_video(frames, config)
 
+        video_cfg = config.get("video", {})
         save_video(
             output_frames,
             output_path,
             fps,
             source_path=video_path,
+            crf=video_cfg.get("crf", 16),
+            pix_fmt=video_cfg.get("pix_fmt", "yuv420p"),
         )
 
     return {

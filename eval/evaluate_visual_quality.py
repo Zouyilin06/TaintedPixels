@@ -45,21 +45,28 @@ DEFAULT_RESULT_DIR = (
 DEFAULT_IDS = ["253", "585", "599", "878"]
 
 
-def prepare_lpips_tensor(frame, device):
+def prepare_lpips_tensor(frame, device, lpips_max_side=None):
 
     rgb = cv2.cvtColor(
         frame,
         cv2.COLOR_BGR2RGB
     )
 
-    resized = cv2.resize(
-        rgb,
-        (256, 144),
-        interpolation=cv2.INTER_AREA
-    )
+    if lpips_max_side is not None:
+        h, w = rgb.shape[:2]
+        longest = max(h, w)
+        if longest > lpips_max_side:
+            scale = lpips_max_side / float(longest)
+            new_w = max(32, int(round(w * scale)))
+            new_h = max(32, int(round(h * scale)))
+            rgb = cv2.resize(
+                rgb,
+                (new_w, new_h),
+                interpolation=cv2.INTER_AREA
+            )
 
     tensor = torch.from_numpy(
-        resized.transpose(2, 0, 1).copy()
+        rgb.transpose(2, 0, 1).copy()
     ).float().unsqueeze(0)
 
     return (tensor / 127.5 - 1.0).to(device)
@@ -69,7 +76,8 @@ def evaluate_video(
     original_path,
     protected_path,
     lpips_model,
-    device
+    device,
+    lpips_max_side=None
 ):
 
     if not original_path.is_file():
@@ -82,6 +90,8 @@ def evaluate_video(
     protected = cv2.VideoCapture(str(protected_path))
 
     psnr_values = []
+    blue_psnr_values = []
+    mean_abs_blue_values = []
     ssim_values = []
     lpips_values = []
 
@@ -136,6 +146,17 @@ def evaluate_video(
                 data_range=255
             )
 
+            # OpenCV BGR channel 0 is blue.
+            blue1 = frame1[:, :, 0]
+            blue2 = frame2[:, :, 0]
+            blue_diff = np.abs(blue2.astype(np.float32) - blue1.astype(np.float32))
+            blue_mse = float(np.mean(blue_diff ** 2))
+            blue_psnr = (
+                float(10.0 * np.log10((255.0 ** 2) / blue_mse))
+                if blue_mse > 0 else float("inf")
+            )
+            mean_abs_blue = float(np.mean(blue_diff))
+
             ssim = structural_similarity(
                 frame1,
                 frame2,
@@ -145,12 +166,14 @@ def evaluate_video(
 
             tensor1 = prepare_lpips_tensor(
                 frame1,
-                device
+                device,
+                lpips_max_side=lpips_max_side
             )
 
             tensor2 = prepare_lpips_tensor(
                 frame2,
-                device
+                device,
+                lpips_max_side=lpips_max_side
             )
 
             with torch.inference_mode():
@@ -161,6 +184,8 @@ def evaluate_video(
                 ).item()
 
             psnr_values.append(float(psnr))
+            blue_psnr_values.append(blue_psnr)
+            mean_abs_blue_values.append(mean_abs_blue)
             ssim_values.append(float(ssim))
             lpips_values.append(float(lpips_score))
 
@@ -186,12 +211,18 @@ def evaluate_video(
 
     elapsed = time.perf_counter() - start
 
+    finite_blue_psnr = [v for v in blue_psnr_values if np.isfinite(v)]
+    mean_blue_psnr = float(np.mean(finite_blue_psnr)) if finite_blue_psnr else float("inf")
+
     return {
         "video_id": original_path.stem,
         "frames": frame_count,
         "PSNR_dB": float(np.mean(psnr_values)),
+        "blue_PSNR_dB": mean_blue_psnr,
+        "mean_abs_blue_delta": float(np.mean(mean_abs_blue_values)),
         "SSIM": float(np.mean(ssim_values)),
         "LPIPS": float(np.mean(lpips_values)),
+        "lpips_max_side": lpips_max_side,
         "evaluation_seconds": round(elapsed, 2)
     }
 
@@ -230,6 +261,13 @@ def main():
         "--device",
         choices=["cuda", "cpu"],
         default="cuda"
+    )
+
+    parser.add_argument(
+        "--lpips-max-side",
+        type=int,
+        default=None,
+        help="Optional max side for LPIPS input; defaults to native resolution."
     )
 
     args = parser.parse_args()
@@ -284,7 +322,8 @@ def main():
             original_path,
             protected_path,
             lpips_model,
-            device
+            device,
+            lpips_max_side=args.lpips_max_side
         )
 
         results.append(result)

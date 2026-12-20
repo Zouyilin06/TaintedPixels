@@ -6,7 +6,8 @@ import re
 import statistics
 from pathlib import Path
 
-DETECTORS = ('npr', 'deepfake-v2', 'lipfd')
+DETECTORS = ('npr', 'deepfake-v2', 'lipfd', 'xception-c40')
+DEFAULT_DETECTORS = ('npr', 'deepfake-v2', 'lipfd')
 PATTERN = re.compile(r'(.+)_(original|protected)_musetalk\.mp4$', re.I)
 FIELDS = ['clip', 'detector', 'original_score', 'protected_score', 'score_change',
           'original_fake_rate', 'protected_fake_rate', 'original_units', 'protected_units', 'status', 'error']
@@ -100,7 +101,7 @@ def main():
     p.add_argument('--input-dir',type=Path,required=True)
     p.add_argument('--output-dir',type=Path,required=True)
     p.add_argument('--api',default='http://127.0.0.1:8001')
-    p.add_argument('--detectors',nargs='+',choices=DETECTORS,default=list(DETECTORS))
+    p.add_argument('--detectors',nargs='+',choices=DETECTORS,default=list(DEFAULT_DETECTORS))
     p.add_argument('--frames',type=int,default=20)
     p.add_argument('--dry-run',action='store_true')
     args=p.parse_args()

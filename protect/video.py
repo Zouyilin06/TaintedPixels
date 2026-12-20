@@ -54,10 +54,14 @@ def sample_tuning_frames(frames, num_frames=6):
     return frames[:num_frames].copy()
 
 def save_video(frames, output_path, fps,
-               source_path=None):
+               source_path=None, crf=16, pix_fmt="yuv420p"):
+    """Encode THWC RGB float frames in [0, 1] directly via ffmpeg pipe.
+
+    Eliminates the legacy OpenCV ``mp4v`` intermediate re-encoding step that
+    heavily attenuated high-frequency blue-channel perturbations.
+    """
 
     import subprocess
-    import tempfile
 
     output_path = Path(output_path)
 
@@ -70,63 +74,57 @@ def save_video(frames, output_path, fps,
 
     height, width = frames.shape[1:3]
 
-    with tempfile.TemporaryDirectory() as temp_dir:
+    command = [
+        "ffmpeg", "-y",
+        "-f", "rawvideo",
+        "-vcodec", "rawvideo",
+        "-pix_fmt", "rgb24",
+        "-s", f"{width}x{height}",
+        "-r", str(float(fps)),
+        "-i", "pipe:0",
+    ]
 
-        temp_path = Path(temp_dir) / "video.mp4"
-
-        writer = cv2.VideoWriter(
-            str(temp_path),
-            cv2.VideoWriter_fourcc(*"mp4v"),
-            float(fps),
-            (width, height)
-        )
-
-        if not writer.isOpened():
-            raise RuntimeError("Cannot open video writer.")
-
-        try:
-            for frame in frames:
-
-                frame = np.rint(
-                    np.clip(frame, 0, 1) * 255
-                ).astype(np.uint8)
-
-                writer.write(
-                    cv2.cvtColor(
-                        frame, cv2.COLOR_RGB2BGR
-                    )
-                )
-
-        finally:
-            writer.release()
-
-        command = [
-            "ffmpeg", "-y",
-            "-i", str(temp_path)
-        ]
-
-        if source_path is not None:
-
-            command += [
-                "-i", str(source_path),
-                "-map", "0:v:0",
-                "-map", "1:a:0?"
-            ]
-
+    if source_path is not None:
         command += [
-            "-c:v", "libx264",
-            "-preset", "medium",
-            "-crf", "18",
-            "-pix_fmt", "yuv420p",
+            "-i", str(source_path),
+            "-map", "0:v:0",
+            "-map", "1:a:0?",
             "-c:a", "aac",
-            "-movflags", "+faststart",
-            str(output_path)
         ]
 
-        subprocess.run(
-            command,
-            check=True,
-            capture_output=True
+    command += [
+        "-c:v", "libx264",
+        "-preset", "medium",
+        "-crf", str(int(crf)),
+        "-pix_fmt", str(pix_fmt),
+        "-movflags", "+faststart",
+        str(output_path)
+    ]
+
+    process = subprocess.Popen(
+        command,
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+    )
+
+    try:
+        for frame in frames:
+            frame_u8 = np.rint(
+                np.clip(frame, 0.0, 1.0) * 255.0
+            ).astype(np.uint8)
+            process.stdin.write(frame_u8.tobytes())
+        process.stdin.close()
+        stdout, stderr = process.communicate()
+    except Exception:
+        process.kill()
+        process.wait()
+        raise
+
+    if process.returncode != 0:
+        err_text = stderr.decode("utf-8", errors="replace").strip()
+        raise RuntimeError(
+            f"ffmpeg encoding failed (code {process.returncode}): {err_text}"
         )
 
     return str(output_path)

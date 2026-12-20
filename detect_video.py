@@ -20,9 +20,63 @@ from models import build_model
 
 ROOT = Path(__file__).resolve().parent
 
+
+def apply_face_crop_to_processed_dir(processed_dir, scale=1.8):
+    """Apply a consistent median face-centered square crop to LipFD 1000x2500 tiles.
+
+    Ensures LipFD's fixed center crops ([28:196], [61:163]) actually align with
+    the face and lips rather than wide shoulders or black letterbox bars.
+    """
+    cascade = cv2.CascadeClassifier(
+        cv2.data.haarcascades + "haarcascade_frontalface_default.xml"
+    )
+    if cascade.empty():
+        return False
+
+    paths = sorted(Path(processed_dir).rglob("*.png"))
+    boxes = []
+    for path in paths:
+        image = cv2.imread(str(path))
+        if image is None or image.shape[:2] != (1000, 2500):
+            continue
+        frame = image[500:, :500]
+        gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
+        faces = cascade.detectMultiScale(gray, scaleFactor=1.1, minNeighbors=5, minSize=(40, 40))
+        if len(faces):
+            x, y, w, h = max(faces, key=lambda f: f[2] * f[3])
+            boxes.append([x + w / 2.0, y + h / 2.0, max(w, h)])
+
+    if not boxes:
+        return False
+
+    cx, cy, size = np.median(boxes, axis=0)
+    side = min(500, max(64, int(size * scale)))
+    x0 = int(np.clip(cx - side / 2.0, 0, 500 - side))
+    y0 = int(np.clip(cy - side / 2.0, 0, 500 - side))
+
+    for path in paths:
+        image = cv2.imread(str(path))
+        if image is None or image.shape[:2] != (1000, 2500):
+            continue
+        tiles = []
+        for i in range(5):
+            frame = image[500:, i * 500:(i + 1) * 500]
+            crop = frame[y0:y0 + side, x0:x0 + side]
+            tiles.append(cv2.resize(crop, (500, 500), interpolation=cv2.INTER_LINEAR))
+        combined = np.vstack([image[:500], np.hstack(tiles)])
+        cv2.imwrite(str(path), combined)
+    return True
+
+
 parser = argparse.ArgumentParser()
 parser.add_argument("--video", required=True)
 parser.add_argument("--output", required=True)
+parser.add_argument(
+    "--face-crop",
+    action=argparse.BooleanOptionalAction,
+    default=True,
+    help="Apply median face-centered 1.8x crop before LipFD inference (default: True).",
+)
 args = parser.parse_args()
 
 video = Path(args.video).resolve()
@@ -80,6 +134,10 @@ with tempfile.TemporaryDirectory(dir=temp_root) as folder:
         preprocess.run()
     finally:
         os.chdir(previous)
+
+    face_cropped = False
+    if args.face_crop:
+        face_cropped = apply_face_crop_to_processed_dir(processed)
 
     opt = SimpleNamespace(
         data_label="val",
@@ -144,6 +202,7 @@ with tempfile.TemporaryDirectory(dir=temp_root) as folder:
         "detector": "lipfd",
         "video": video.name,
         "windows_analyzed": len(scores),
+        "face_cropped": face_cropped,
         "mean_fake_score": mean_score,
         "fake_rate": float(
             np.mean(np.array(scores) >= 0.5)

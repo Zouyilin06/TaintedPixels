@@ -50,16 +50,36 @@ def validate_video_quality(original, modified, lpips_model=None):
     }
 
 def optimize_parameters(initial, objective, projection,
-                        steps=120, lr=0.009):
+                        steps=120, lr=0.002,
+                        use_cosine_decay=True):
 
     parameters = initial.detach().clone()
+    with torch.no_grad():
+        parameters.copy_(projection(parameters))
     parameters.requires_grad_(True)
 
     optimizer = torch.optim.Adam(
         [parameters], lr=lr
     )
 
-    history = []
+    scheduler = (
+        torch.optim.lr_scheduler.CosineAnnealingLR(
+            optimizer,
+            T_max=max(1, steps),
+            eta_min=lr * 0.05
+        )
+        if use_cosine_decay and steps > 0
+        else None
+    )
+
+    with torch.no_grad():
+        best_loss = float(objective(parameters).detach().item())
+        best_parameters = parameters.detach().clone()
+
+    if not np.isfinite(best_loss):
+        raise RuntimeError("Non-finite initial loss detected.")
+
+    history = [best_loss]
 
     for step in range(steps):
 
@@ -74,15 +94,29 @@ def optimize_parameters(initial, objective, projection,
 
         optimizer.step()
 
+        if scheduler is not None:
+            scheduler.step()
+
         with torch.no_grad():
             parameters.copy_(projection(parameters))
+            current_loss = float(objective(parameters).detach().item())
 
-        history.append(loss.detach().item())
+        if not np.isfinite(current_loss):
+            raise RuntimeError("Non-finite projected loss detected.")
 
-    return parameters.detach(), history
+        if current_loss < best_loss:
+            best_loss = current_loss
+            best_parameters = parameters.detach().clone()
+
+        history.append(current_loss)
+
+    return best_parameters.detach(), history
 
 def optimize_objective(initial, loss_components,
-                       projection, steps=120, lr=0.009):
+                       projection, steps=120, lr=0.002,
+                       lambda_d=3.0, lambda_s=1.0,
+                       lambda_v=1.0, ref_energy=None,
+                       use_cosine_decay=True):
 
     from protect.losses import combined_objective
 
@@ -95,7 +129,11 @@ def optimize_objective(initial, loss_components,
         return combined_objective(
             disruption,
             structural,
-            visibility
+            visibility,
+            lambda_d=lambda_d,
+            lambda_s=lambda_s,
+            lambda_v=lambda_v,
+            ref_energy=ref_energy
         )
 
     return optimize_parameters(
@@ -103,14 +141,20 @@ def optimize_objective(initial, loss_components,
         objective,
         projection,
         steps=steps,
-        lr=lr
+        lr=lr,
+        use_cosine_decay=use_cosine_decay
     )
 def refine_parameters(
     initial,
     loss_components,
     epsilon=0.25,
     steps=120,
-    lr=0.009
+    lr=0.002,
+    lambda_d=3.0,
+    lambda_s=1.0,
+    lambda_v=1.0,
+    ref_energy=None,
+    use_cosine_decay=True
 ):
     def projection(parameters):
         return project_perturbation(
@@ -122,7 +166,12 @@ def refine_parameters(
         loss_components=loss_components,
         projection=projection,
         steps=steps,
-        lr=lr
+        lr=lr,
+        lambda_d=lambda_d,
+        lambda_s=lambda_s,
+        lambda_v=lambda_v,
+        ref_energy=ref_energy,
+        use_cosine_decay=use_cosine_decay
     )
 
     if not torch.isfinite(optimized).all():

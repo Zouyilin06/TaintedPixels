@@ -1,8 +1,61 @@
+import argparse
 from pathlib import Path
 import shutil
 import subprocess
 import cv2
+import numpy as np
 import preprocess
+
+def apply_clip_face_crops(processed_root, scale=1.8):
+    """Apply consistent per-clip median face crop from genuine frames to all pairs."""
+    cascade = cv2.CascadeClassifier(
+        cv2.data.haarcascades + "haarcascade_frontalface_default.xml"
+    )
+    if cascade.empty():
+        raise RuntimeError("Cannot load Haar face detector.")
+    boxes = {}
+    for path in sorted((processed_root / "0_real").glob("*.png")):
+        clip = "_".join(path.stem.split("_")[:2])
+        image = cv2.imread(str(path))
+        if image is None or image.shape[:2] != (1000, 2500):
+            continue
+        gray = cv2.cvtColor(image[500:, :500], cv2.COLOR_BGR2GRAY)
+        faces = cascade.detectMultiScale(gray, scaleFactor=1.1, minNeighbors=5, minSize=(40, 40))
+        if len(faces):
+            x, y, w, h = max(faces, key=lambda f: f[2] * f[3])
+            boxes.setdefault(clip, []).append([x + w / 2.0, y + h / 2.0, max(w, h)])
+    regions = {}
+    for clip, vals in boxes.items():
+        cx, cy, size = np.median(vals, axis=0)
+        side = min(500, max(64, int(size * scale)))
+        regions[clip] = (
+            int(np.clip(cx - side / 2.0, 0, 500 - side)),
+            int(np.clip(cy - side / 2.0, 0, 500 - side)),
+            side,
+        )
+    for label in ("0_real", "1_fake"):
+        for path in sorted((processed_root / label).glob("*.png")):
+            clip = "_".join(path.stem.split("_")[:2])
+            if clip not in regions:
+                continue
+            image = cv2.imread(str(path))
+            if image is None or image.shape[:2] != (1000, 2500):
+                continue
+            x0, y0, side = regions[clip]
+            tiles = [
+                cv2.resize(image[500:, i * 500:(i + 1) * 500][y0:y0 + side, x0:x0 + side], (500, 500))
+                for i in range(5)
+            ]
+            cv2.imwrite(str(path), np.vstack([image[:500], np.hstack(tiles)]))
+
+parser = argparse.ArgumentParser(description="Prepare LipFD tp_full evaluation set.")
+parser.add_argument(
+    "--face-crop",
+    action=argparse.BooleanOptionalAction,
+    default=True,
+    help="Apply median face-centered 1.8x crop to 1000x2500 tiles (default: True).",
+)
+args = parser.parse_args()
 
 source = Path("D:/tp-work/personA/TaintedPixels-personA")
 pilot = Path("tp_full")
@@ -68,6 +121,9 @@ preprocess.audio_root = str(audio_root)
 preprocess.output_root = str(output_root)
 
 preprocess.run()
+
+if args.face_crop:
+    apply_clip_face_crops(output_root)
 
 images = list(output_root.rglob("*.png"))
 print("Generated samples:", len(images))

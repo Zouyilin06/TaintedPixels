@@ -42,7 +42,12 @@ def main():
     from protect.evaluation import evaluate_videos
     base = yaml.safe_load(args.config.read_text(encoding='utf-8-sig'))
     args.output_dir.mkdir(parents=True, exist_ok=False)
-    fields = ['video','variant','status','error','processing_seconds','max_perturbation','mse','psnr','ssim','v_lpips']
+    fields = [
+        'video', 'variant', 'status', 'error', 'processing_seconds',
+        'initial_loss', 'final_loss', 'face_rms', 'background_rms',
+        'face_to_background_ratio', 'max_perturbation', 'mse', 'psnr',
+        'ssim', 'v_lpips'
+    ]
     with (args.output_dir/'ablation_scores.csv').open('w', newline='', encoding='utf-8') as file:
         writer = csv.DictWriter(file, fieldnames=fields)
         writer.writeheader()
@@ -52,14 +57,30 @@ def main():
                 try:
                     frames, fps = load_video(source)
                     config = variant_config(base, name)
+                    video_cfg = config.get('video', {})
                     start = time.perf_counter()
                     if name == 'encoding_control':
                         output, report = frames.copy(), {'protection_applied': False}
                     else:
                         output, report = protect_video(frames, config)
                     target = args.output_dir/name/source.name
-                    save_video(output, target, fps, source_path=source)
-                    row.update(processing_seconds=time.perf_counter()-start, max_perturbation=float(np.abs(output-frames).max()))
+                    save_video(
+                        output,
+                        target,
+                        fps,
+                        source_path=source,
+                        crf=video_cfg.get('crf', 16),
+                        pix_fmt=video_cfg.get('pix_fmt', 'yuv420p'),
+                    )
+                    row.update(
+                        processing_seconds=time.perf_counter()-start,
+                        initial_loss=report.get('initial_loss', ''),
+                        final_loss=report.get('final_loss', ''),
+                        face_rms=report.get('face_rms', ''),
+                        background_rms=report.get('background_rms', ''),
+                        face_to_background_ratio=report.get('face_to_background_ratio', ''),
+                        max_perturbation=float(np.abs(output-frames).max()),
+                    )
                     quality = evaluate_videos(source, target, device=str(resolve_device(config)))
                     row.update({k:quality[k] for k in ('mse','psnr','ssim','v_lpips')}, status='ok')
                     target.with_suffix('.json').write_text(json.dumps({'config':config,'report':report,'quality':quality},indent=2),encoding='utf-8')

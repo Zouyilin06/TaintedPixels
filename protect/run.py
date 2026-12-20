@@ -40,11 +40,14 @@ def main():
     frames, config
     )
 
+    video_cfg = config.get("video", {})
     save_video(
-    output_frames,
-    args.output,
-    fps,
-    source_path=args.input
+        output_frames,
+        args.output,
+        fps,
+        source_path=args.input,
+        crf=video_cfg.get("crf", 16),
+        pix_fmt=video_cfg.get("pix_fmt", "yuv420p"),
     )
 
     result = {

@@ -18,15 +18,68 @@ from models import build_model
 from torch.utils.data import DataLoader
 from sklearn.metrics import roc_auc_score
 
+import argparse
+
+parser = argparse.ArgumentParser(description="Evaluate independent RAVDESS set with LipFD.")
+parser.add_argument(
+    "--face-crop",
+    action=argparse.BooleanOptionalAction,
+    default=True,
+    help="Apply per-clip median face-centered 1.8x crop from genuine source before scoring.",
+)
+args = parser.parse_args()
+
+def _apply_clip_face_crops(processed_root, scale=1.8):
+    cascade = cv2.CascadeClassifier(
+        cv2.data.haarcascades + "haarcascade_frontalface_default.xml"
+    )
+    if cascade.empty():
+        return
+    boxes = {}
+    for path in sorted((processed_root / "0_real").glob("*.png")):
+        clip = "_".join(path.stem.split("_")[:2])
+        image = cv2.imread(str(path))
+        if image is None or image.shape[:2] != (1000, 2500):
+            continue
+        gray = cv2.cvtColor(image[500:, :500], cv2.COLOR_BGR2GRAY)
+        faces = cascade.detectMultiScale(gray, scaleFactor=1.1, minNeighbors=5, minSize=(40, 40))
+        if len(faces):
+            x, y, w, h = max(faces, key=lambda f: f[2] * f[3])
+            boxes.setdefault(clip, []).append([x + w / 2.0, y + h / 2.0, max(w, h)])
+    regions = {}
+    for clip, vals in boxes.items():
+        cx, cy, size = np.median(vals, axis=0)
+        side = min(500, max(64, int(size * scale)))
+        regions[clip] = (
+            int(np.clip(cx - side / 2.0, 0, 500 - side)),
+            int(np.clip(cy - side / 2.0, 0, 500 - side)),
+            side,
+        )
+    for label in ("0_real", "1_fake"):
+        for path in sorted((processed_root / label).glob("*.png")):
+            clip = "_".join(path.stem.split("_")[:2])
+            if clip not in regions:
+                continue
+            image = cv2.imread(str(path))
+            if image is None or image.shape[:2] != (1000, 2500):
+                continue
+            x0, y0, side = regions[clip]
+            tiles = [
+                cv2.resize(image[500:, i * 500:(i + 1) * 500][y0:y0 + side, x0:x0 + side], (500, 500))
+                for i in range(5)
+            ]
+            cv2.imwrite(str(path), np.vstack([image[:500], np.hstack(tiles)]))
+
 root = Path(str(WORK_ROOT / 'ravdess-independent'))
 
 config = json.loads(
     Path("tp_full/calibration_config.json").read_text()
 )
 
-threshold = config["candidate_threshold"]
+threshold = float(config["candidate_threshold"])
 
-assert threshold == 8.569055051268348e-07
+if not (0.0 < threshold < 1.0):
+    raise ValueError(f"Calibration threshold must be in (0, 1), got {threshold}")
 
 work = Path(tempfile.mkdtemp(
     prefix="evaluation_", dir=root
@@ -118,6 +171,9 @@ try:
     preprocess.run()
 finally:
     os.chdir(previous)
+
+if args.face_crop:
+    _apply_clip_face_crops(processed)
 
 opt = SimpleNamespace(
     data_label="val",

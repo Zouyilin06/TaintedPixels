@@ -1,393 +1,187 @@
+"""Validate NPR checkpoints at native resolution (default) or resize256.
 
-from pathlib import Path
+Fixes the regression where ``validate_npr_native.py`` silently used
+``PREPROCESS`` (which applies ``Resize((256, 256))`` and destroys the 2x2
+pixel neighbor correlations NPR looks for). Also records raw ``mean_logit``
+and ``logit_roc_auc`` so float32 sigmoid underflow cannot corrupt ROC-AUC.
+"""
+import argparse
 import csv
+from pathlib import Path
 
 import numpy as np
 import torch
+from torchvision import transforms
 
-from sklearn.metrics import (
-    roc_auc_score,
-    accuracy_score,
-    confusion_matrix,
-    average_precision_score,
-)
-
-from eval.detect import extract_video_frames
-from eval.npr_detector import NPR_DIR, resnet50, PREPROCESS
 from local_paths import WORK_ROOT
 
 
-# =========================================================
-# 1. CONFIGURATION
-# =========================================================
+def build_preprocess(mode="native"):
+    """Return the preprocessing transform for the requested mode.
 
-PROJECT_DIR = Path(__file__).resolve().parent.parent
+    ``native`` intentionally omits ``Resize`` to preserve 2x2 pixel statistics.
+    """
+    if mode == "native":
+        return transforms.Compose([
+            transforms.ToTensor(),
+            transforms.Normalize(
+                mean=[0.485, 0.456, 0.406],
+                std=[0.229, 0.224, 0.225],
+            ),
+        ])
+    if mode == "resize256":
+        return transforms.Compose([
+            transforms.Resize((256, 256)),
+            transforms.ToTensor(),
+            transforms.Normalize(
+                mean=[0.485, 0.456, 0.406],
+                std=[0.229, 0.224, 0.225],
+            ),
+        ])
+    raise ValueError(f"Unsupported preprocessing mode: {mode!r}")
 
-device = torch.device(
-    "cuda" if torch.cuda.is_available() else "cpu"
-)
 
-print("=" * 60)
-print("NPR NATIVE VALIDATION")
-print("=" * 60)
-
-print("Project:", PROJECT_DIR)
-print("Device:", device)
-
-if torch.cuda.is_available():
-    print("GPU:", torch.cuda.get_device_name(0))
-
-
-# =========================================================
-# 2. DATASET PATH
-# =========================================================
-
-root = (
-    Path(WORK_ROOT)
-    / "restored"
-    / "taintedpixels"
-    / "datasets"
-    / "faceforensics"
-)
-
-real_dir = (
-    root / "original_sequences"
-    / "youtube" / "c40" / "videos"
-)
-
-fake_dir = (
-    root / "manipulated_sequences"
-    / "Deepfakes" / "c40" / "videos"
-)
-
-if not real_dir.is_dir():
-    raise FileNotFoundError(
-        f"Original video directory missing: {real_dir}"
+def main():
+    from sklearn.metrics import (
+        roc_auc_score,
+        accuracy_score,
+        confusion_matrix,
+        average_precision_score,
     )
+    from eval.detect import extract_video_frames
+    from eval.npr_detector import NPR_DIR, resnet50, trim_even
 
-if not fake_dir.is_dir():
-    raise FileNotFoundError(
-        f"Manipulated video directory missing: {fake_dir}"
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--mode",
+        choices=["native", "resize256"],
+        default="native",
+        help="Preprocessing mode (default: native, no Resize).",
     )
-
-real_videos = sorted(real_dir.glob("*.mp4"))
-fake_videos = sorted(fake_dir.glob("*.mp4"))
-
-print("\n========== DATASET INVENTORY ==========")
-
-print("Original videos:", len(real_videos))
-print("Manipulated videos:", len(fake_videos))
-
-if len(real_videos) != 20:
-    raise RuntimeError(
-        f"Expected 20 original videos, got {len(real_videos)}"
+    parser.add_argument("--frames", type=int, default=20)
+    parser.add_argument(
+        "--dataset-root",
+        type=Path,
+        default=Path(WORK_ROOT) / "restored" / "taintedpixels" / "datasets" / "faceforensics",
     )
-
-if len(fake_videos) != 20:
-    raise RuntimeError(
-        f"Expected 20 manipulated videos, got {len(fake_videos)}"
+    parser.add_argument(
+        "--output-dir",
+        type=Path,
+        default=Path(__file__).resolve().parent.parent / "results" / "detector_audit",
     )
-
-samples = (
-    [(video, 0) for video in real_videos]
-    +
-    [(video, 1) for video in fake_videos]
-)
-
-
-# =========================================================
-# 3. PREPROCESSING
-# =========================================================
-
-# Reuse the exact preprocessing from npr_detector.py.
-# Resize: 256 x 256
-# Normalize: ImageNet mean and standard deviation.
-
-preprocess = PREPROCESS
-
-
-# =========================================================
-# 4. CHECKPOINT CONFIGURATION
-# =========================================================
-
-checkpoints = [
-    "NPR.pth",
-    "model_epoch_last_3090.pth",
-]
-
-for checkpoint_name in checkpoints:
-
-    checkpoint_path = NPR_DIR / checkpoint_name
-
-    if not checkpoint_path.is_file():
-        raise FileNotFoundError(
-            f"Checkpoint missing: {checkpoint_path}"
-        )
-
-
-# =========================================================
-# 5. OUTPUT DIRECTORY
-# =========================================================
-
-out = (
-    PROJECT_DIR
-    / "results"
-    / "detector_audit"
-)
-
-out.mkdir(parents=True, exist_ok=True)
-
-summary = []
-
-
-# =========================================================
-# 6. EVALUATION
-# =========================================================
-
-for checkpoint_name in checkpoints:
-
-    print("\n" + "=" * 60)
-    print("CHECKPOINT:", checkpoint_name)
-    print("=" * 60)
-
-    # -----------------------------------------------------
-    # Load checkpoint
-    # -----------------------------------------------------
-
-    checkpoint = torch.load(
-        NPR_DIR / checkpoint_name,
-        map_location="cpu"
+    parser.add_argument(
+        "--checkpoints",
+        nargs="+",
+        default=["NPR.pth", "model_epoch_last_3090.pth"],
     )
+    args = parser.parse_args()
 
-    state = checkpoint.get("model", checkpoint)
+    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    preprocess = build_preprocess(args.mode)
 
-    state = {
-        key.removeprefix("module."): value
-        for key, value in state.items()
-    }
+    real_dir = args.dataset_root / "original_sequences" / "youtube" / "c40" / "videos"
+    fake_dir = args.dataset_root / "manipulated_sequences" / "Deepfakes" / "c40" / "videos"
 
-    # -----------------------------------------------------
-    # Initialize model
-    # -----------------------------------------------------
+    if not real_dir.is_dir():
+        raise FileNotFoundError(f"Original video directory missing: {real_dir}")
+    if not fake_dir.is_dir():
+        raise FileNotFoundError(f"Manipulated video directory missing: {fake_dir}")
 
-    model = resnet50(num_classes=1)
+    real_videos = sorted(real_dir.glob("*.mp4"))
+    fake_videos = sorted(fake_dir.glob("*.mp4"))
 
-    model.load_state_dict(
-        state,
-        strict=True
-    )
+    if not real_videos or not fake_videos:
+        raise RuntimeError("Dataset directories must contain .mp4 videos.")
 
-    model = model.to(device).eval()
+    samples = [(v, 0) for v in real_videos] + [(v, 1) for v in fake_videos]
+    args.output_dir.mkdir(parents=True, exist_ok=True)
 
-    print("Checkpoint loaded successfully.")
-    print("Using device:", device)
+    print(f"NPR VALIDATION | mode={args.mode} | device={device} | videos={len(samples)}")
+    summary = []
 
-    records = []
+    for checkpoint_name in args.checkpoints:
+        checkpoint_path = NPR_DIR / checkpoint_name
+        if not checkpoint_path.is_file():
+            raise FileNotFoundError(f"Checkpoint missing: {checkpoint_path}")
 
-    # -----------------------------------------------------
-    # Evaluate all 40 videos
-    # -----------------------------------------------------
+        checkpoint = torch.load(checkpoint_path, map_location="cpu")
+        state = checkpoint.get("model", checkpoint)
+        state = {k.removeprefix("module."): v for k, v in state.items()}
 
-    for i, (video, label) in enumerate(
-        samples, 1
-    ):
+        model = resnet50(num_classes=1)
+        model.load_state_dict(state, strict=True)
+        model = model.to(device).eval()
 
-        frames = extract_video_frames(
-            video,
-            20
-        )
+        records = []
+        for i, (video, label) in enumerate(samples, 1):
+            frames = extract_video_frames(video, args.frames)
+            logits_list = []
+            scores = []
 
-        scores = []
+            with torch.inference_mode():
+                for frame in frames:
+                    x = preprocess(frame).unsqueeze(0)
+                    x = trim_even(x)
+                    logit = model(x.to(device)).flatten().double()
+                    logits_list.append(float(logit.item()))
+                    scores.append(float(torch.sigmoid(logit).item()))
 
-        with torch.inference_mode():
+            mean_logit = float(np.mean(logits_list))
+            mean_score = float(np.mean(scores))
+            fake_rate = float(np.mean(np.array(scores) >= 0.5))
 
-            for frame in frames:
-
-                x = preprocess(frame).unsqueeze(0)
-
-                # Ensure even spatial dimensions
-                h, w = x.shape[-2:]
-
-                x = x[
-                    :,
-                    :,
-                    :h - h % 2,
-                    :w - w % 2
-                ]
-
-                logits = model(
-                    x.to(device)
-                ).flatten()
-
-                score = torch.sigmoid(
-                    logits
-                ).item()
-
-                scores.append(score)
-
-        # -------------------------------------------------
-        # Video-level results
-        # -------------------------------------------------
-
-        mean_score = float(
-            np.mean(scores)
-        )
-
-        fake_rate = float(
-            np.mean(
-                np.array(scores) >= 0.5
-            )
-        )
-
-        records.append({
-            "video": video.name,
-            "label": label,
-            "mean_fake_score": mean_score,
-            "fake_rate": fake_rate,
-            "frames": len(scores),
-        })
-
-        print(
-            f"[{i}/40] {video.name} "
-            f"label={label} "
-            f"score={mean_score:.8f}",
-            flush=True
-        )
-
-    # =====================================================
-    # 7. PERFORMANCE METRICS
-    # =====================================================
-
-    y = [
-        record["label"]
-        for record in records
-    ]
-
-    scores = [
-        record["mean_fake_score"]
-        for record in records
-    ]
-
-    predictions = [
-        int(score >= 0.5)
-        for score in scores
-    ]
-
-    tn, fp, fn, tp = confusion_matrix(
-        y,
-        predictions,
-        labels=[0, 1]
-    ).ravel()
-
-    result = {
-        "checkpoint": checkpoint_name,
-
-        "roc_auc": roc_auc_score(
-            y, scores
-        ),
-
-        "average_precision": average_precision_score(
-            y, scores
-        ),
-
-        "accuracy": accuracy_score(
-            y, predictions
-        ),
-
-        "sensitivity": (
-            tp / (tp + fn)
-            if (tp + fn) > 0 else 0
-        ),
-
-        "specificity": (
-            tn / (tn + fp)
-            if (tn + fp) > 0 else 0
-        ),
-    }
-
-    summary.append(result)
-
-    # =====================================================
-    # 8. SAVE INDIVIDUAL CHECKPOINT RESULTS
-    # =====================================================
-
-    result_path = (
-        out / f"{checkpoint_name}_native.csv"
-    )
-
-    with result_path.open(
-        "w",
-        newline="",
-        encoding="utf-8"
-    ) as f:
-
-        writer = csv.DictWriter(
-            f,
-            fieldnames=records[0].keys()
-        )
-
-        writer.writeheader()
-        writer.writerows(records)
-
-    print("\nCHECKPOINT RESULT:")
-    print(result)
-
-    print("Saved:", result_path)
-
-    # Release model memory
-
-    del model
-
-    if torch.cuda.is_available():
-        torch.cuda.empty_cache()
-
-
-# =========================================================
-# 9. SAVE COMBINED SUMMARY
-# =========================================================
-
-summary_path = (
-    out / "npr_native_summary.csv"
-)
-
-with summary_path.open(
-    "w",
-    newline="",
-    encoding="utf-8"
-) as f:
-
-    writer = csv.DictWriter(
-        f,
-        fieldnames=summary[0].keys()
-    )
-
-    writer.writeheader()
-    writer.writerows(summary)
-
-
-# =========================================================
-# 10. FINAL REPORT
-# =========================================================
-
-print("\n" + "=" * 60)
-print("NPR VALIDATION COMPLETE")
-print("=" * 60)
-
-for result in summary:
-
-    print("\nCheckpoint:", result["checkpoint"])
-
-    for metric, value in result.items():
-
-        if metric != "checkpoint":
+            records.append({
+                "video": video.name,
+                "label": label,
+                "mode": args.mode,
+                "mean_logit": mean_logit,
+                "mean_fake_score": mean_score,
+                "fake_rate": fake_rate,
+                "frames": len(scores),
+            })
             print(
-                f"{metric}: {value:.6f}"
+                f"[{i}/{len(samples)}] {video.name} label={label} "
+                f"logit={mean_logit:.4f} score={mean_score:.6e}",
+                flush=True,
             )
 
-print("\nOutput directory:")
-print(out)
+        y = [r["label"] for r in records]
+        probs = [r["mean_fake_score"] for r in records]
+        logits = [r["mean_logit"] for r in records]
+        preds = [int(p >= 0.5) for p in probs]
 
-print("\nSummary file:")
-print(summary_path)
+        tn, fp, fn, tp = confusion_matrix(y, preds, labels=[0, 1]).ravel()
+        result = {
+            "checkpoint": checkpoint_name,
+            "mode": args.mode,
+            "roc_auc": float(roc_auc_score(y, probs)),
+            "logit_roc_auc": float(roc_auc_score(y, logits)),
+            "average_precision": float(average_precision_score(y, logits)),
+            "accuracy": float(accuracy_score(y, preds)),
+            "sensitivity": float(tp / (tp + fn)) if (tp + fn) > 0 else 0.0,
+            "specificity": float(tn / (tn + fp)) if (tn + fp) > 0 else 0.0,
+        }
+        summary.append(result)
 
-print("\nAll evaluations completed successfully.")
+        result_path = args.output_dir / f"{checkpoint_name}_{args.mode}.csv"
+        with result_path.open("w", newline="", encoding="utf-8") as f:
+            writer = csv.DictWriter(f, fieldnames=list(records[0].keys()))
+            writer.writeheader()
+            writer.writerows(records)
+
+        print("CHECKPOINT RESULT:", result)
+        del model
+        if torch.cuda.is_available():
+            torch.cuda.empty_cache()
+
+    summary_path = args.output_dir / f"npr_{args.mode}_summary.csv"
+    with summary_path.open("w", newline="", encoding="utf-8") as f:
+        writer = csv.DictWriter(f, fieldnames=list(summary[0].keys()))
+        writer.writeheader()
+        writer.writerows(summary)
+
+    print("Saved summary:", summary_path)
+
+
+if __name__ == "__main__":
+    main()
