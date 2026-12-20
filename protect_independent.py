@@ -3,7 +3,10 @@ from pathlib import Path
 import shutil
 import json
 
-from app.protection_service import run_protection
+try:
+    from app.protection_service import run_protection
+except ImportError:
+    from protection_service import run_protection
 
 root = Path(str(WORK_ROOT / 'ravdess-independent'))
 

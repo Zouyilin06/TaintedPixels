@@ -30,6 +30,8 @@ audio:
 protection:
   epsilon: 0.25
   alpha: 3.5
+  target_scale: 0.55
+  peak_budget: 0.032
   s_in: 12.0
   s_out: 0.8
   gaussian_sigma: 1.0
@@ -46,8 +48,9 @@ optimization:
   max_steps: 120
   tuning_frames: 6
   lambda_d: 3.0
-  lambda_s: 1.0
+  lambda_s: 2.0
   lambda_v: 1.0
+  visibility_scale_factor: 1.5
   adaptive_budgets: true
   coordinate_descent: true
 

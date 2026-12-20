@@ -18,9 +18,15 @@ results = root / "results"
 results.mkdir(exist_ok=True)
 
 if detector == "lipfd":
-    from app.lipfd_service import run_lipfd
+    try:
+        from app.lipfd_service import run_lipfd
+    except ImportError:
+        from lipfd_service import run_lipfd
 else:
-    from app.detection_service import run_detection
+    try:
+        from app.detection_service import run_detection
+    except ImportError:
+        from detection_service import run_detection
 
 groups = {
     "genuine": sorted(

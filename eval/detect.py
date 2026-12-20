@@ -23,7 +23,7 @@ sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(NPR_DIR))
 
 from eval.npr_detector import load_model as load_npr_model
-from eval.npr_detector import PREPROCESS
+from eval.npr_detector import PREPROCESS, NATIVE_PREPROCESS, trim_even
 
 
 def extract_video_frames(video_path, num_frames):
@@ -54,19 +54,25 @@ def extract_video_frames(video_path, num_frames):
     return frames
 
 
-def run_npr(frames, device, batch_size):
+def run_npr(frames, device, batch_size, native_resolution=True):
     model = load_npr_model(device)
-    tensors = [PREPROCESS(frame) for frame in frames]
+    transform = NATIVE_PREPROCESS if native_resolution else PREPROCESS
+    tensors = [
+        trim_even(transform(frame)) if native_resolution else transform(frame)
+        for frame in frames
+    ]
     scores = []
+    logits_all = []
 
     with torch.inference_mode():
         for start in range(0, len(tensors), batch_size):
             batch = torch.stack(tensors[start:start + batch_size]).to(device)
             logits = model(batch).flatten()
             probabilities = torch.sigmoid(logits)
+            logits_all.extend(logits.cpu().tolist())
             scores.extend(probabilities.cpu().tolist())
 
-    return scores
+    return scores, logits_all
 
 
 def run_deepfake_v2(frames, device, batch_size):
@@ -111,6 +117,12 @@ def main():
     )
     parser.add_argument("--frames", type=int, default=20)
     parser.add_argument("--batch-size", type=int, default=8)
+    parser.add_argument(
+        "--native",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help="Use native-resolution NPR preprocessing without Resize(256) (default: True).",
+    )
 
     args = parser.parse_args()
 
@@ -129,8 +141,9 @@ def main():
     frames = extract_video_frames(args.video, args.frames)
     print("Frames extracted:", len(frames))
 
+    logits_all = None
     if args.detector == "npr":
-        scores = run_npr(frames, device, args.batch_size)
+        scores, logits_all = run_npr(frames, device, args.batch_size, native_resolution=args.native)
     else:
         scores = run_deepfake_v2(frames, device, args.batch_size)
 
@@ -140,6 +153,8 @@ def main():
     print("\n===== Detection Results =====")
     print("Detector:", args.detector)
     print("Frames tested:", len(scores))
+    if logits_all is not None:
+        print(f"Mean logit: {sum(logits_all) / len(logits_all):.6f}")
     print(f"Mean fake confidence: {mean_confidence:.16g}")
     print(f"Fake rate: {fake_rate:.2%}")
     print("Individual scores:", [round(score, 6) for score in scores])

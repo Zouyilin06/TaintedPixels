@@ -82,8 +82,26 @@ def blue_chroma(image):
     return -0.168736 * r - 0.331264 * g + 0.5 * b
 
 
-def chroma_diagnostics(original, modified):
-    """Measure source-side chromatic differences across both stripe orientations."""
+def _prepare_region_mask(region_mask, ref_tensor):
+    """Broadcast a 2D/4D region mask to [1, 1, H, W] matching ref_tensor."""
+    if region_mask is None:
+        return None
+    w = torch.as_tensor(region_mask, dtype=ref_tensor.dtype, device=ref_tensor.device)
+    if w.ndim == 2:
+        w = w[None, None]
+    elif w.ndim == 3:
+        w = w[:, None]
+    if w.shape[-2:] != ref_tensor.shape[-2:]:
+        raise ValueError(
+            f"region_mask spatial shape {tuple(w.shape[-2:])} does not match {tuple(ref_tensor.shape[-2:])}."
+        )
+    if float(w.sum().item()) <= 1e-6:
+        return None
+    return w.clamp_min(0.0)
+
+
+def chroma_diagnostics(original, modified, region_mask=None):
+    """Measure source-side chromatic differences globally and inside region_mask."""
 
     _check_rgb(original, modified)
 
@@ -106,21 +124,60 @@ def chroma_diagnostics(original, modified):
     )
 
     local_chroma = difference.abs().mean()
+    mean_chroma_shift = difference.mean().abs()
 
-    return {
+    result = {
         "row_coherence": row_coherence,
         "col_coherence": col_coherence,
         "stripe_coherence": stripe_coherence,
         "local_chroma": local_chroma,
-        "mean_chroma_shift": difference.mean().abs()
+        "mean_chroma_shift": mean_chroma_shift,
     }
+
+    w = _prepare_region_mask(region_mask, difference)
+    if w is not None:
+        w_sum = w.sum().clamp_min(1e-6)
+        region_local_chroma = (difference.abs() * w).sum(dim=(-2, -1)).div(w_sum).mean()
+        region_cast_shift = (difference * w).sum(dim=(-2, -1)).div(w_sum).abs().mean()
+        region_col_coh = (
+            (difference * w).sum(dim=-2) / w.sum(dim=-2).clamp_min(1.0)
+        ).abs().mean()
+        region_row_coh = (
+            (difference * w).sum(dim=-1) / w.sum(dim=-1).clamp_min(1.0)
+        ).abs().mean()
+        region_stripe_coh = torch.maximum(region_row_coh, region_col_coh)
+        # Differentiable L4-norm proxy for localized peak blue-channel amplitude
+        region_peak_chroma = (
+            (difference.abs().pow(4) * w).sum(dim=(-2, -1)).div(w_sum).clamp_min(1e-16).pow(0.25).mean()
+        )
+
+        result.update({
+            "region_local_chroma": region_local_chroma,
+            "region_stripe_coherence": region_stripe_coh,
+            "region_cast_shift": region_cast_shift,
+            "region_peak_chroma": region_peak_chroma,
+            "effective_local_chroma": torch.maximum(local_chroma, region_local_chroma),
+            "effective_stripe_coherence": torch.maximum(stripe_coherence, region_stripe_coh),
+            "effective_cast_shift": torch.maximum(mean_chroma_shift, region_cast_shift),
+        })
+    else:
+        global_peak_chroma = difference.abs().pow(4).mean(dim=(-2, -1)).clamp_min(1e-16).pow(0.25).mean()
+        result.update({
+            "region_peak_chroma": global_peak_chroma,
+            "effective_local_chroma": local_chroma,
+            "effective_stripe_coherence": stripe_coherence,
+            "effective_cast_shift": mean_chroma_shift,
+        })
+
+    return result
 
 
 def estimate_visibility_budgets(
     original,
     stripe_ratio=0.15,
     cast_ratio=0.05,
-    perceptual_budget=0.01
+    perceptual_budget=0.01,
+    region_mask=None,
 ):
     """Estimate clean-frame visibility budgets from blue-chroma statistics."""
     if original.ndim != 4 or original.shape[1] != 3:
@@ -128,16 +185,30 @@ def estimate_visibility_budgets(
 
     with torch.no_grad():
         chroma = blue_chroma(original)
-        diff_h = (chroma[..., :, 1:] - chroma[..., :, :-1]).abs().mean()
-        diff_v = (chroma[..., 1:, :] - chroma[..., :-1, :]).abs().mean()
+        w = _prepare_region_mask(region_mask, chroma)
+        if w is not None:
+            w_bool = (w >= 0.5).expand_as(chroma)
+            if bool(w_bool.any().item()):
+                vals = chroma[w_bool]
+                spread = vals.std().clamp_min(1e-6)
+                diff_h = ((chroma[..., :, 1:] - chroma[..., :, :-1]).abs() * w[..., :, 1:]).sum() / w[..., :, 1:].sum().clamp_min(1.0)
+                diff_v = ((chroma[..., 1:, :] - chroma[..., :-1, :]).abs() * w[..., 1:, :]).sum() / w[..., 1:, :].sum().clamp_min(1.0)
+            else:
+                spread = chroma.std().clamp_min(1e-6)
+                diff_h = (chroma[..., :, 1:] - chroma[..., :, :-1]).abs().mean()
+                diff_v = (chroma[..., 1:, :] - chroma[..., :-1, :]).abs().mean()
+        else:
+            spread = chroma.std().clamp_min(1e-6)
+            diff_h = (chroma[..., :, 1:] - chroma[..., :, :-1]).abs().mean()
+            diff_v = (chroma[..., 1:, :] - chroma[..., :-1, :]).abs().mean()
+
         texture = 0.5 * (diff_h + diff_v)
-        spread = chroma.std().clamp_min(1e-6)
 
         stripe_budget = float(
-            torch.clamp(stripe_ratio * (texture + 0.5 * spread), 0.006, 0.03).item()
+            torch.clamp(stripe_ratio * (texture + 0.5 * spread), 0.010, 0.018).item()
         )
         cast_budget = float(
-            torch.clamp(cast_ratio * spread, 0.003, 0.01).item()
+            torch.clamp(cast_ratio * spread, 0.003, 0.010).item()
         )
 
     return stripe_budget, cast_budget, float(perceptual_budget)
@@ -157,18 +228,23 @@ def visibility_budget_report(
     stripe_budget,
     cast_budget,
     perceptual_budget,
-    lpips_model
+    lpips_model,
+    region_mask=None,
+    peak_budget=0.032,
 ):
     diagnostics = chroma_diagnostics(
-        original, modified
+        original, modified, region_mask=region_mask
     )
 
     stripe_score = (
-        diagnostics["stripe_coherence"]
-        + diagnostics["local_chroma"]
+        diagnostics["effective_stripe_coherence"]
+        + diagnostics["effective_local_chroma"]
     )
 
-    cast_score = diagnostics["mean_chroma_shift"]
+    cast_score = diagnostics["effective_cast_shift"]
+
+    # Convert blue-chroma L4 peak proxy back to blue-channel scale (|dCb| = 0.5 * |dB|).
+    peak_score = 2.0 * diagnostics["region_peak_chroma"]
 
     perceptual = video_perceptual_distance(
         original, modified, lpips_model
@@ -177,6 +253,7 @@ def visibility_budget_report(
     return {
         "stripe_score": stripe_score,
         "cast_score": cast_score,
+        "peak_score": peak_score,
         "perceptual_score": perceptual,
 
         "stripe_exceeded": (
@@ -185,6 +262,10 @@ def visibility_budget_report(
 
         "cast_exceeded": (
             cast_score > cast_budget
+        ),
+
+        "peak_exceeded": (
+            peak_score > peak_budget
         ),
 
         "perceptual_exceeded": (
@@ -205,7 +286,9 @@ def visibility_loss(
     stripe_budget,
     cast_budget,
     perceptual_budget,
-    lpips_model
+    lpips_model,
+    region_mask=None,
+    peak_budget=0.032,
 ):
     report = visibility_budget_report(
         original,
@@ -213,7 +296,9 @@ def visibility_loss(
         stripe_budget,
         cast_budget,
         perceptual_budget,
-        lpips_model
+        lpips_model,
+        region_mask=region_mask,
+        peak_budget=peak_budget,
     )
 
     stripe = _smooth_visibility_penalty(
@@ -224,9 +309,13 @@ def visibility_loss(
         report["cast_score"], cast_budget
     )
 
+    peak = _smooth_visibility_penalty(
+        report["peak_score"], peak_budget
+    )
+
     perceptual = _smooth_visibility_penalty(
         report["perceptual_score"],
         perceptual_budget
     )
 
-    return stripe + cast + perceptual
+    return stripe + cast + peak + perceptual

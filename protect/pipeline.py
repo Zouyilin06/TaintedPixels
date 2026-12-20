@@ -51,20 +51,55 @@ def normalize_motion_scale(magnitude, gamma=0.35, percentile=95.0, min_denom=1.0
     return (1.0 + gamma * normalized).astype(np.float32)
 
 
-def _shift_delta(delta, dx, dy):
-    """Translate 2D perturbation map by (dx, dy) pixels with zero padding."""
-    if abs(dx) < 0.5 and abs(dy) < 0.5:
+def _shift_delta(delta, dx, dy, align=1):
+    """Translate 2D perturbation map by integer (dx, dy) pixels.
+
+    Using exact integer slicing avoids bilinear interpolation blur that
+    attenuates period-4 stripes and causes subpixel flicker across frames.
+    Setting ``align=2`` snaps shifts to the 2x2 YUV 4:2:0 chroma block grid
+    so phase=pi/4 period-4 stripes never cancel to zero on odd-pixel shifts.
+    """
+    step = max(1, int(align))
+    ix = int(round(float(dx) / step)) * step
+    iy = int(round(float(dy) / step)) * step
+    if ix == 0 and iy == 0:
         return delta
+
     height, width = delta.shape
-    matrix = np.array([[1.0, 0.0, float(dx)], [0.0, 1.0, float(dy)]], dtype=np.float32)
-    return cv2.warpAffine(
-        delta,
-        matrix,
-        (width, height),
-        flags=cv2.INTER_LINEAR,
-        borderMode=cv2.BORDER_CONSTANT,
-        borderValue=0.0,
-    )
+    out = np.zeros_like(delta)
+
+    src_x0 = max(0, -ix)
+    src_x1 = min(width, width - ix)
+    src_y0 = max(0, -iy)
+    src_y1 = min(height, height - iy)
+
+    if src_x1 <= src_x0 or src_y1 <= src_y0:
+        return out
+
+    dst_x0 = max(0, ix)
+    dst_x1 = dst_x0 + (src_x1 - src_x0)
+    dst_y0 = max(0, iy)
+    dst_y1 = dst_y0 + (src_y1 - src_y0)
+
+    out[dst_y0:dst_y1, dst_x0:dst_x1] = delta[src_y0:src_y1, src_x0:src_x1]
+    return out
+
+
+def _is_valid_face_transition(prev_box, new_box, height, width):
+    """Reject sudden outlier face-box jumps or implausible size changes."""
+    if prev_box is None or new_box is None:
+        return new_box is not None
+    px, py, pw, ph = prev_box
+    nx, ny, nw, nh = new_box
+    pcx, pcy = px + pw / 2.0, py + ph / 2.0
+    ncx, ncy = nx + nw / 2.0, ny + nh / 2.0
+    jump = float(np.hypot(ncx - pcx, ncy - pcy))
+    if jump > 0.25 * min(height, width):
+        return False
+    prev_area = max(float(pw * ph), 1.0)
+    new_area = max(float(nw * nh), 1.0)
+    area_ratio = new_area / prev_area
+    return 0.4 <= area_ratio <= 2.5
 
 
 def protect_video(frames, config, lpips_model=None):
@@ -76,6 +111,7 @@ def protect_video(frames, config, lpips_model=None):
 
     epsilon = float(p["epsilon"])
     alpha = float(p.get("alpha", 3.5))
+    target_scale = float(p.get("target_scale", 0.55))
     s_in = float(p.get("s_in", 12.0))
     s_out = float(p.get("s_out", 0.8))
     stripe_period = float(p.get("stripe_period", 4.0))
@@ -83,11 +119,12 @@ def protect_video(frames, config, lpips_model=None):
     motion_gamma = float(p.get("motion_gamma", 0.35))
 
     lambda_d = float(o.get("lambda_d", 3.0))
-    lambda_s = float(o.get("lambda_s", 1.0))
+    lambda_s = float(o.get("lambda_s", 2.0))
     lambda_v = float(o.get("lambda_v", 1.0))
     adaptive_budgets = bool(o.get("adaptive_budgets", True))
     use_coordinate_descent = bool(o.get("coordinate_descent", True))
     configured_lr = float(o.get("learning_rate", 0.002))
+    peak_budget = float(p.get("peak_budget", 0.032))
 
     ablation = config.get("ablation", {})
     use_face = ablation.get("face_allocation", True)
@@ -96,8 +133,9 @@ def protect_video(frames, config, lpips_model=None):
 
     print("Using device:", device)
 
+    n_tune = min(int(o["tuning_frames"]), len(frames))
     tuning_frames = sample_tuning_frames(
-        frames, o["tuning_frames"]
+        frames, n_tune
     )
 
     targets = []
@@ -138,7 +176,7 @@ def protect_video(frames, config, lpips_model=None):
 
         targets.append(allocated / 255.0)
 
-    target = np.mean(targets, axis=0)
+    target = np.mean(targets, axis=0) * target_scale
     mean_mask = np.mean(face_masks, axis=0).astype(np.float32)
 
     if tuning_centers:
@@ -194,17 +232,31 @@ def protect_video(frames, config, lpips_model=None):
     for parameter in model.parameters():
         parameter.requires_grad_(False)
 
+    # Use the continuous soft face mask (not a hard binary cutoff) so Adam
+    # cannot cheat by spiking unpenalized pixels right outside a hard boundary.
+    if use_face and float(mean_mask.max()) >= 0.3:
+        vis_region_mask = torch.from_numpy(
+            mean_mask.astype(np.float32)
+        ).to(device)[None, None]
+    else:
+        vis_region_mask = None
+
     if adaptive_budgets:
         stripe_budget, cast_budget, perceptual_budget = estimate_visibility_budgets(
             original,
             stripe_ratio=float(p.get("stripe_budget_ratio", 0.15)),
             cast_ratio=float(p.get("cast_budget_ratio", 0.05)),
             perceptual_budget=float(p.get("perceptual_budget", 0.01)),
+            region_mask=vis_region_mask,
         )
     else:
-        stripe_budget = float(p.get("stripe_budget", 0.01))
+        stripe_budget = float(p.get("stripe_budget", 0.012))
         cast_budget = float(p.get("cast_budget", 0.005))
         perceptual_budget = float(p.get("perceptual_budget", 0.01))
+
+    # Scale visibility penalty to match ref_energy so it smoothly bounds
+    # face-region amplitude without collapsing the prior to zero.
+    vis_scale = float(ref_energy.item()) * float(o.get("visibility_scale_factor", 1.5))
 
     def loss_components(delta):
 
@@ -226,8 +278,10 @@ def protect_video(frames, config, lpips_model=None):
             stripe_budget=stripe_budget,
             cast_budget=cast_budget,
             perceptual_budget=perceptual_budget,
-            lpips_model=model
-        )
+            lpips_model=model,
+            region_mask=vis_region_mask,
+            peak_budget=peak_budget,
+        ) * vis_scale
 
         return disruption, structural, visibility if use_visibility else visibility * 0.0
 
@@ -291,11 +345,16 @@ def protect_video(frames, config, lpips_model=None):
     smooth_center = ref_center
     max_shift = max(16.0, 0.25 * min(delta.shape))
 
+    pix_fmt = str(config.get("video", {}).get("pix_fmt", "yuv420p"))
+    shift_align = 2 if (pix_fmt == "yuv420p" and abs(stripe_period - 4.0) < 1e-3) else 1
+
     for i in range(len(frames)):
 
         if ref_center is not None and i >= len(tuning_frames):
             new_box = detect_face_box(frames[i], fallback_box=None)
-            if new_box is not None:
+            if new_box is not None and _is_valid_face_transition(
+                tracked_box, new_box, frames.shape[1], frames.shape[2]
+            ):
                 tracked_box = new_box
                 cx, cy = new_box[0] + new_box[2] / 2.0, new_box[1] + new_box[3] / 2.0
                 if smooth_center is None:
@@ -308,7 +367,7 @@ def protect_video(frames, config, lpips_model=None):
             if smooth_center is not None:
                 dx = float(np.clip(smooth_center[0] - ref_center[0], -max_shift, max_shift))
                 dy = float(np.clip(smooth_center[1] - ref_center[1], -max_shift, max_shift))
-                frame_delta = _shift_delta(delta, dx, dy)
+                frame_delta = _shift_delta(delta, dx, dy, align=shift_align)
             else:
                 frame_delta = delta
         else:
@@ -322,6 +381,8 @@ def protect_video(frames, config, lpips_model=None):
                 frames[i]
             )
             magnitude = motion_magnitude(flow)
+            # Smooth flow magnitude so pixel-level flow jitter does not modulate the carrier.
+            magnitude = cv2.GaussianBlur(magnitude.astype(np.float32), (0, 0), sigmaX=4.0)
             scale = normalize_motion_scale(
                 magnitude,
                 gamma=motion_gamma,
@@ -350,6 +411,13 @@ def protect_video(frames, config, lpips_model=None):
     difference = np.abs(output - frames)
 
     max_delta = float(difference.max())
+    global_mse = float(np.mean(difference ** 2))
+    global_psnr_db = float(-10.0 * np.log10(global_mse)) if global_mse > 0 else float("inf")
+    if np.any(face_region):
+        face_mse = float(np.mean(difference[:, face_region, :] ** 2))
+        face_psnr_db = float(-10.0 * np.log10(face_mse)) if face_mse > 0 else float("inf")
+    else:
+        face_psnr_db = float("inf")
 
     if max_delta > epsilon + 1e-6:
 
@@ -379,9 +447,12 @@ def protect_video(frames, config, lpips_model=None):
         "face_rms": face_rms,
         "background_rms": bg_rms,
         "face_to_background_ratio": face_to_bg_ratio,
+        "global_psnr_db": global_psnr_db,
+        "face_psnr_db": face_psnr_db,
         "visibility_budgets": {
             "stripe_budget": float(stripe_budget),
             "cast_budget": float(cast_budget),
+            "peak_budget": float(peak_budget),
             "perceptual_budget": float(perceptual_budget),
         },
         "max_perturbation": max_delta,

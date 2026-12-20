@@ -14,10 +14,18 @@ from sklearn.metrics import roc_auc_score, accuracy_score
 source = Path("tp_pilot/processed")
 target = Path("tp_pilot_facecrop/processed")
 
-face_detector = cv2.CascadeClassifier(
-    cv2.data.haarcascades +
-    "haarcascade_frontalface_default.xml"
-)
+face_detector = None
+if hasattr(cv2, "CascadeClassifier") and hasattr(cv2, "data"):
+    cand = cv2.CascadeClassifier(
+        cv2.data.haarcascades +
+        "haarcascade_frontalface_default.xml"
+    )
+    if not cand.empty():
+        face_detector = cand
+
+fallback_detect_face = None
+if face_detector is None:
+    from protect.face_mask import detect_face as fallback_detect_face
 
 boxes = {}
 
@@ -31,25 +39,29 @@ for path in sorted((source / "0_real").glob("*.png")):
 
     frame = image[500:, :500]
 
-    gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
-
-    faces = face_detector.detectMultiScale(
-        gray,
-        scaleFactor=1.1,
-        minNeighbors=5,
-        minSize=(40, 40)
-    )
-
-    if len(faces):
-
-        x, y, w, h = max(
-            faces,
-            key=lambda f: f[2] * f[3]
+    if face_detector is not None:
+        gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
+        faces = face_detector.detectMultiScale(
+            gray,
+            scaleFactor=1.1,
+            minNeighbors=5,
+            minSize=(40, 40)
         )
-
-        boxes.setdefault(clip, []).append(
-            [x+w/2, y+h/2, max(w,h)]
-        )
+        if len(faces):
+            x, y, w, h = max(
+                faces,
+                key=lambda f: f[2] * f[3]
+            )
+            boxes.setdefault(clip, []).append(
+                [x+w/2, y+h/2, max(w,h)]
+            )
+    elif fallback_detect_face is not None:
+        box = fallback_detect_face(cv2.cvtColor(frame, cv2.COLOR_BGR2RGB))
+        if box is not None:
+            x, y, w, h = box
+            boxes.setdefault(clip, []).append(
+                [x+w/2, y+h/2, max(w,h)]
+            )
 
 regions = {}
 

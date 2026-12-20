@@ -53,6 +53,41 @@ def sample_tuning_frames(frames, num_frames=6):
 
     return frames[:num_frames].copy()
 
+def resolve_ffmpeg_binary():
+    """Locate a usable ffmpeg executable across PATH, env var, imageio_ffmpeg, and WinGet."""
+    import glob
+    import os
+    import shutil
+
+    env_bin = os.environ.get("FFMPEG_BINARY", "").strip()
+    if env_bin and Path(env_bin).is_file():
+        return env_bin
+
+    found = shutil.which("ffmpeg")
+    if found:
+        return found
+
+    try:
+        import imageio_ffmpeg
+        exe = imageio_ffmpeg.get_ffmpeg_exe()
+        if exe and Path(exe).is_file():
+            return exe
+    except Exception:
+        pass
+
+    local_app_data = os.environ.get("LOCALAPPDATA", "")
+    if local_app_data:
+        pattern = str(Path(local_app_data) / "Microsoft" / "WinGet" / "Packages" / "*FFmpeg*" / "*" / "bin" / "ffmpeg.exe")
+        hits = sorted(glob.glob(pattern))
+        if hits:
+            return hits[-1]
+
+    raise FileNotFoundError(
+        "ffmpeg executable not found. Install ffmpeg, add it to PATH, install "
+        "imageio-ffmpeg, or set FFMPEG_BINARY."
+    )
+
+
 def save_video(frames, output_path, fps,
                source_path=None, crf=16, pix_fmt="yuv420p"):
     """Encode THWC RGB float frames in [0, 1] directly via ffmpeg pipe.
@@ -61,6 +96,7 @@ def save_video(frames, output_path, fps,
     heavily attenuated high-frequency blue-channel perturbations.
     """
 
+    import math
     import subprocess
 
     output_path = Path(output_path)
@@ -72,15 +108,20 @@ def save_video(frames, output_path, fps,
     if frames.ndim != 4 or frames.shape[-1] != 3:
         raise ValueError("Expected THWC RGB frames.")
 
+    fps_val = float(fps)
+    if not math.isfinite(fps_val) or fps_val <= 0.0:
+        raise ValueError(f"FPS must be finite and positive, got {fps!r}.")
+
     height, width = frames.shape[1:3]
+    ffmpeg_bin = resolve_ffmpeg_binary()
 
     command = [
-        "ffmpeg", "-y",
+        ffmpeg_bin, "-y",
         "-f", "rawvideo",
         "-vcodec", "rawvideo",
         "-pix_fmt", "rgb24",
         "-s", f"{width}x{height}",
-        "-r", str(float(fps)),
+        "-r", str(fps_val),
         "-i", "pipe:0",
     ]
 
@@ -90,7 +131,11 @@ def save_video(frames, output_path, fps,
             "-map", "0:v:0",
             "-map", "1:a:0?",
             "-c:a", "aac",
+            "-shortest",
         ]
+
+    if pix_fmt == "yuv420p" and (width % 2 != 0 or height % 2 != 0):
+        command += ["-vf", "pad=ceil(iw/2)*2:ceil(ih/2)*2"]
 
     command += [
         "-c:v", "libx264",

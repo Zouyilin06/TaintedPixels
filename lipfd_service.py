@@ -5,7 +5,14 @@ import subprocess
 import tempfile
 from pathlib import Path
 
-from app.detection_service import _INFERENCE_LOCK
+try:
+    from app.detection_service import _INFERENCE_LOCK
+except ImportError:
+    import threading
+    try:
+        from detection_service import _INFERENCE_LOCK
+    except ImportError:
+        _INFERENCE_LOCK = threading.Lock()
 
 LIPFD_ROOT = Path(str(WORK_ROOT / 'LipFD'))
 

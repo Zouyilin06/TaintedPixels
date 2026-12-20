@@ -10,8 +10,8 @@ import torch
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from eval.detect import extract_video_frames, PREPROCESS
-from eval.npr_detector import load_model as load_npr_model
+from eval.detect import extract_video_frames
+from eval.npr_detector import NATIVE_PREPROCESS, trim_even, load_model as load_npr_model
 
 INPUT_DIR = ROOT / "datasets/faceforensics/manipulated_sequences/Deepfakes/c40/videos"
 OUTPUT_CSV = ROOT / "results/ffpp_fake_detection.csv"
@@ -29,8 +29,9 @@ def calculate_metrics(scores):
 
 def detect_npr(model, video, device):
     frames = extract_video_frames(video, NUM_FRAMES)
-    tensors = [PREPROCESS(frame) for frame in frames]
+    tensors = [trim_even(NATIVE_PREPROCESS(frame)) for frame in frames]
     scores = []
+    logits_all = []
 
     with torch.inference_mode():
         for start in range(0, len(tensors), BATCH_SIZE):
@@ -39,9 +40,10 @@ def detect_npr(model, video, device):
             ).to(device)
 
             logits = model(batch).flatten()
+            logits_all.extend(logits.cpu().tolist())
             scores.extend(torch.sigmoid(logits).cpu().tolist())
 
-    return scores
+    return scores, logits_all
 
 
 def detect_v2(model, processor, video, device):
@@ -87,8 +89,9 @@ def main():
     for index, video in enumerate(videos, 1):
         print(f"\n[NPR {index}/{len(videos)}] {video.name}")
 
-        scores = detect_npr(npr_model, video, device)
+        scores, logits_all = detect_npr(npr_model, video, device)
         fake_rate, mean_confidence = calculate_metrics(scores)
+        mean_logit = sum(logits_all) / len(logits_all)
 
         results.append({
             "video": video.name,
@@ -96,10 +99,11 @@ def main():
             "frames": len(scores),
             "fake_rate": fake_rate,
             "mean_fake_confidence": mean_confidence,
+            "mean_logit": mean_logit,
         })
 
         print(f"Fake rate: {fake_rate:.2%}")
-        print(f"Mean fake confidence: {mean_confidence:.6f}")
+        print(f"Mean logit: {mean_logit:.4f} | Mean fake confidence: {mean_confidence:.6f}")
 
     del npr_model
     gc.collect()
@@ -120,7 +124,10 @@ def main():
         V2_DIR, local_files_only=True
     ).to(device).eval()
 
-    print("Model labels:", v2_model.config.id2label)
+    labels = v2_model.config.id2label
+    if str(labels.get(1, labels.get("1"))).lower() != "deepfake":
+        raise RuntimeError(f"Unexpected class mapping: {labels}")
+    print("Model labels:", labels)
 
     for index, video in enumerate(videos, 1):
         print(f"\n[V2 {index}/{len(videos)}] {video.name}")
@@ -147,6 +154,7 @@ def main():
         "frames",
         "fake_rate",
         "mean_fake_confidence",
+        "mean_logit",
     ]
 
     with OUTPUT_CSV.open("w", newline="") as f:

@@ -59,7 +59,7 @@ def select_patches(patches, ratio=0.8):
         reverse=True
     )
 
-    count = int(len(ranked) * ratio)
+    count = max(1, int(len(ranked) * ratio)) if ranked else 0
 
     return ranked[:count]
 def periodic_pattern(patch_size=96, period=4.0,
@@ -91,18 +91,23 @@ def periodic_pattern(patch_size=96, period=4.0,
 def build_prior(frame, sigma=1.0,
                 patch_size=96, stride=32,
                 period=4.0, ratio=0.8,
-                seed=42, orientation="vertical"):
+                seed=42, orientation="vertical",
+                mask_smooth_sigma=2.0):
     """Construct the initial structured spatial prior with global phase coherence."""
 
     mask = high_frequency_mask(frame, sigma=sigma)
 
+    height, width = mask.shape
+    eff_patch = min(int(patch_size), height, width)
+    if eff_patch <= 0:
+        raise ValueError("Frame dimensions must be positive.")
+    eff_stride = min(int(stride), max(1, eff_patch // 2))
+
     patches = extract_patches(
-        mask, patch_size, stride
+        mask, eff_patch, eff_stride
     )
 
     selected = select_patches(patches, ratio)
-
-    height, width = mask.shape
 
     prior = np.zeros(
         (height, width), dtype=np.float32
@@ -119,15 +124,19 @@ def build_prior(frame, sigma=1.0,
 
     # Use a single global phase and global coordinates across overlapping patches
     # so Hann-windowed overlaps add constructively instead of canceling out.
-    if abs(period - 2.0) < 1e-3:
+    # For period=4.0, phase=pi/4 (or 5*pi/4) is an eigenfunction of 2x2 yuv420p
+    # chroma subsampling ([+0.707, +0.707, -0.707, -0.707]), maximizing retention.
+    if abs(period - 4.0) < 1e-3:
+        global_phase = float(rng.choice([np.pi / 4.0, 5.0 * np.pi / 4.0]))
+    elif abs(period - 2.0) < 1e-3:
         global_phase = float(rng.choice([np.pi / 2.0, 3.0 * np.pi / 2.0]))
     else:
         global_phase = float(rng.uniform(0.0, 2.0 * np.pi))
 
     # Smooth overlapping patch boundaries
     window = np.outer(
-        np.hanning(patch_size),
-        np.hanning(patch_size)
+        np.hanning(eff_patch),
+        np.hanning(eff_patch)
     ).astype(np.float32)
 
     for y, x, score in selected:
@@ -138,15 +147,15 @@ def build_prior(frame, sigma=1.0,
             local_phase = float((2.0 * np.pi / period) * y + global_phase)
 
         pattern = periodic_pattern(
-            patch_size,
+            eff_patch,
             period=period,
             phase=local_phase,
             orientation=orientation,
         )
 
         region = np.s_[
-            y:y + patch_size,
-            x:x + patch_size
+            y:y + eff_patch,
+            x:x + eff_patch
         ]
 
         prior[region] += pattern * window
@@ -160,7 +169,19 @@ def build_prior(frame, sigma=1.0,
         where=weights > 1e-8
     )
 
-    # Apply texture weighting
-    prior *= mask
+    # Apply smoothed texture envelope so high-frequency edges do not modulate
+    # the period-4 carrier back up to Nyquist (period=2), which yuv420p destroys.
+    if mask_smooth_sigma and mask_smooth_sigma > 0:
+        env = cv2.GaussianBlur(
+            mask, (0, 0), sigmaX=float(mask_smooth_sigma)
+        )
+        scale = float(np.percentile(env, 99.0))
+        if scale <= 1e-8:
+            scale = float(env.max())
+        env = np.clip(env / (scale + 1e-8), 0.0, 1.0)
+        envelope = (0.25 + 0.75 * env).astype(np.float32)
+        prior = np.where(weights > 1e-8, prior * envelope, 0.0)
+    else:
+        prior *= mask
 
     return prior.astype(np.float32)

@@ -30,22 +30,37 @@ parser.add_argument(
 args = parser.parse_args()
 
 def _apply_clip_face_crops(processed_root, scale=1.8):
-    cascade = cv2.CascadeClassifier(
-        cv2.data.haarcascades + "haarcascade_frontalface_default.xml"
-    )
-    if cascade.empty():
-        return
+    cascade = None
+    if hasattr(cv2, "CascadeClassifier") and hasattr(cv2, "data"):
+        cand = cv2.CascadeClassifier(
+            cv2.data.haarcascades + "haarcascade_frontalface_default.xml"
+        )
+        if not cand.empty():
+            cascade = cand
+    fallback_detect = None
+    if cascade is None:
+        try:
+            from protect.face_mask import detect_face as fallback_detect
+        except ImportError:
+            return
     boxes = {}
     for path in sorted((processed_root / "0_real").glob("*.png")):
         clip = "_".join(path.stem.split("_")[:2])
         image = cv2.imread(str(path))
         if image is None or image.shape[:2] != (1000, 2500):
             continue
-        gray = cv2.cvtColor(image[500:, :500], cv2.COLOR_BGR2GRAY)
-        faces = cascade.detectMultiScale(gray, scaleFactor=1.1, minNeighbors=5, minSize=(40, 40))
-        if len(faces):
-            x, y, w, h = max(faces, key=lambda f: f[2] * f[3])
-            boxes.setdefault(clip, []).append([x + w / 2.0, y + h / 2.0, max(w, h)])
+        frame = image[500:, :500]
+        if cascade is not None:
+            gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
+            faces = cascade.detectMultiScale(gray, scaleFactor=1.1, minNeighbors=5, minSize=(40, 40))
+            if len(faces):
+                x, y, w, h = max(faces, key=lambda f: f[2] * f[3])
+                boxes.setdefault(clip, []).append([x + w / 2.0, y + h / 2.0, max(w, h)])
+        elif fallback_detect is not None:
+            box = fallback_detect(cv2.cvtColor(frame, cv2.COLOR_BGR2RGB))
+            if box is not None:
+                x, y, w, h = box
+                boxes.setdefault(clip, []).append([x + w / 2.0, y + h / 2.0, max(w, h)])
     regions = {}
     for clip, vals in boxes.items():
         cx, cy, size = np.median(vals, axis=0)

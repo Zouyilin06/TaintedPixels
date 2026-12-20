@@ -1,4 +1,7 @@
-from app.lipfd_service import run_lipfd
+try:
+    from app.lipfd_service import run_lipfd
+except ImportError:
+    from lipfd_service import run_lipfd
 import uuid
 import tempfile
 from pathlib import Path
@@ -8,8 +11,12 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.responses import FileResponse
 from fastapi.concurrency import run_in_threadpool
 
-from app.detection_service import run_detection
-from app.protection_service import run_protection, PERSON_A_ROOT
+try:
+    from app.detection_service import run_detection
+    from app.protection_service import run_protection, PERSON_A_ROOT
+except ImportError:
+    from detection_service import run_detection
+    from protection_service import run_protection, PERSON_A_ROOT
 
 app = FastAPI(
     title="TaintedPixels API",

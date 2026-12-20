@@ -27,11 +27,20 @@ def apply_face_crop_to_processed_dir(processed_dir, scale=1.8):
     Ensures LipFD's fixed center crops ([28:196], [61:163]) actually align with
     the face and lips rather than wide shoulders or black letterbox bars.
     """
-    cascade = cv2.CascadeClassifier(
-        cv2.data.haarcascades + "haarcascade_frontalface_default.xml"
-    )
-    if cascade.empty():
-        return False
+    cascade = None
+    if hasattr(cv2, "CascadeClassifier") and hasattr(cv2, "data"):
+        cand = cv2.CascadeClassifier(
+            cv2.data.haarcascades + "haarcascade_frontalface_default.xml"
+        )
+        if not cand.empty():
+            cascade = cand
+
+    fallback_detect = None
+    if cascade is None:
+        try:
+            from protect.face_mask import detect_face as fallback_detect
+        except ImportError:
+            return False
 
     paths = sorted(Path(processed_dir).rglob("*.png"))
     boxes = []
@@ -40,11 +49,17 @@ def apply_face_crop_to_processed_dir(processed_dir, scale=1.8):
         if image is None or image.shape[:2] != (1000, 2500):
             continue
         frame = image[500:, :500]
-        gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
-        faces = cascade.detectMultiScale(gray, scaleFactor=1.1, minNeighbors=5, minSize=(40, 40))
-        if len(faces):
-            x, y, w, h = max(faces, key=lambda f: f[2] * f[3])
-            boxes.append([x + w / 2.0, y + h / 2.0, max(w, h)])
+        if cascade is not None:
+            gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
+            faces = cascade.detectMultiScale(gray, scaleFactor=1.1, minNeighbors=5, minSize=(40, 40))
+            if len(faces):
+                x, y, w, h = max(faces, key=lambda f: f[2] * f[3])
+                boxes.append([x + w / 2.0, y + h / 2.0, max(w, h)])
+        elif fallback_detect is not None:
+            box = fallback_detect(cv2.cvtColor(frame, cv2.COLOR_BGR2RGB))
+            if box is not None:
+                x, y, w, h = box
+                boxes.append([x + w / 2.0, y + h / 2.0, max(w, h)])
 
     if not boxes:
         return False

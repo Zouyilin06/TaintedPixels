@@ -19,7 +19,7 @@ from eval.validate_npr_native import build_preprocess
 from protect import video as protect_video_mod
 from protect.losses import chroma_diagnostics
 from protect.perturbation import build_prior
-from protect.pipeline import normalize_motion_scale, protect_video
+from protect.pipeline import _shift_delta, normalize_motion_scale, protect_video
 
 
 class _MockLPIPS(nn.Module):
@@ -279,6 +279,130 @@ class TestDiagnosisFixes(unittest.TestCase):
         self.assertGreater(res["chroma_amplification_ratio"], 10.0)
         self.assertGreater(res["mse_amplification_ratio"], 100.0)
         self.assertGreater(res["net_stripe_over_control"], 0.01)
+
+    def test_face_localized_visibility_differs_from_no_vis(self):
+        frames = _make_textured_frames(num_frames=6, height=160, width=160)
+        fake_detect, fake_mask = _fake_face_mask_factory(height=160, width=160)
+
+        with (
+            mock.patch("protect.pipeline.detect_face_box", side_effect=fake_detect),
+            mock.patch("protect.pipeline.generate_face_mask", side_effect=fake_mask),
+        ):
+            _, rep_vis = protect_video(
+                frames,
+                _base_config(use_visibility=True),
+                lpips_model=_MockLPIPS(),
+            )
+            _, rep_novis = protect_video(
+                frames,
+                _base_config(use_visibility=False),
+                lpips_model=_MockLPIPS(),
+            )
+
+        self.assertLess(rep_vis["final_loss"], rep_vis["initial_loss"])
+        self.assertLess(rep_novis["final_loss"], rep_novis["initial_loss"])
+        self.assertLess(rep_vis["max_perturbation"], 0.22)
+        self.assertTrue(
+            rep_vis["face_psnr_db"] > rep_novis["face_psnr_db"]
+            or rep_vis["max_perturbation"] < rep_novis["max_perturbation"],
+            msg=f"Visibility loss did not actively constrain face: vis={rep_vis} novis={rep_novis}",
+        )
+
+    def test_real_ffmpeg_save_load_and_h264_retention(self):
+        import tempfile
+
+        try:
+            protect_video_mod.resolve_ffmpeg_binary()
+        except FileNotFoundError:
+            self.skipTest("ffmpeg unavailable in this environment")
+
+        frames = _make_textured_frames(num_frames=10, height=128, width=128)
+        yy, xx = np.mgrid[0:128, 0:128]
+        fmask = np.zeros((128, 128), dtype=np.float32)
+        cv2.ellipse(fmask, (64, 64), (32, 36), 0, 0, 360, 1.0, -1)
+        fmask = cv2.GaussianBlur(fmask, (0, 0), sigmaX=4.0)
+        core = fmask >= 0.5
+
+        with tempfile.TemporaryDirectory() as td:
+            td = Path(td)
+            ctrl_p = td / "ctrl.mp4"
+            protect_video_mod.save_video(frames, ctrl_p, 25.0, crf=16, pix_fmt="yuv420p")
+            ctrl_rec, _ = protect_video_mod.load_video(ctrl_p)
+            self.assertEqual(ctrl_rec.shape, frames.shape)
+
+            results = {}
+            for period, phase in ((2.0, np.pi / 2.0), (4.0, np.pi / 4.0)):
+                stripe = 0.05 * np.sin((2.0 * np.pi / period) * xx + phase).astype(np.float32)
+                prot = frames.copy()
+                prot[..., 2] = np.clip(prot[..., 2] + (stripe * fmask)[None], 0.0, 1.0)
+                out_p = td / f"p{int(period)}.mp4"
+                protect_video_mod.save_video(prot, out_p, 25.0, crf=16, pix_fmt="yuv420p")
+                rec, _ = protect_video_mod.load_video(out_p)
+                pre_d = (prot - frames)[:, core, 2]
+                post_d = (rec - ctrl_rec)[:, core, 2]
+                retention = float(np.mean(post_d ** 2) / (np.mean(pre_d ** 2) + 1e-12))
+                corr = float(np.corrcoef(pre_d.ravel(), post_d.ravel())[0, 1])
+                results[period] = (retention, corr)
+
+            self.assertGreaterEqual(results[4.0][0], 0.50, msg=f"period=4 retention too low: {results}")
+            self.assertGreaterEqual(results[4.0][1], 0.75, msg=f"period=4 corr too low: {results}")
+            self.assertGreater(results[4.0][0], 2.5 * max(results[2.0][0], 1e-6), msg=f"retention ratio: {results}")
+
+            # Verify odd dimensions encode cleanly under yuv420p via auto-padding
+            odd_frames = _make_textured_frames(num_frames=4, height=63, width=65)
+            odd_p = td / "odd.mp4"
+            protect_video_mod.save_video(odd_frames, odd_p, 25.0, crf=16, pix_fmt="yuv420p")
+            odd_rec, _ = protect_video_mod.load_video(odd_p)
+            self.assertEqual(odd_rec.shape[1:3], (64, 66))
+
+    def test_small_frame_and_short_clip_safety(self):
+        small_frames = _make_textured_frames(num_frames=2, height=64, width=64)
+        prior = build_prior(small_frames[0], patch_size=96, stride=32, period=4.0)
+        self.assertGreater(float(np.std(prior)), 0.1)
+
+        cfg = _base_config()
+        cfg["protection"]["patch_size"] = 96
+        cfg["optimization"]["tuning_frames"] = 6
+        cfg["optimization"]["max_steps"] = 10
+        out, rep = protect_video(small_frames, cfg, lpips_model=_MockLPIPS())
+        self.assertEqual(out.shape, small_frames.shape)
+        self.assertTrue(rep["protection_applied"])
+
+    def test_integer_shift_delta_preserves_stripe_amplitude(self):
+        xx = np.arange(64, dtype=np.float32)
+        stripe = 0.05 * np.sin((2.0 * np.pi / 4.0) * xx + np.pi / 4.0)
+        delta = np.tile(stripe, (64, 1)).astype(np.float32)
+        shifted = _shift_delta(delta, dx=1.5, dy=0.5)
+        # Interior slice must preserve exact peak amplitude (zero bilinear attenuation!)
+        interior = shifted[8:56, 8:56]
+        self.assertAlmostEqual(float(np.max(np.abs(interior))), float(np.max(np.abs(delta))), places=6)
+        # align=2 snaps odd shifts to the 2x2 yuv420p chroma block grid so period-4 never cancels.
+        aligned = _shift_delta(delta, dx=1.0, dy=0.0, align=2)
+        self.assertTrue(np.array_equal(aligned, delta))
+        aligned_2 = _shift_delta(delta, dx=2.4, dy=0.0, align=2)
+        self.assertTrue(np.array_equal(aligned_2[:, 2:], delta[:, :-2]))
+
+    def test_opencv5_resilient_face_detection(self):
+        from protect.face_mask import detect_face
+
+        frame = np.full((256, 256, 3), 0.2, dtype=np.float32)
+        mask = np.zeros((256, 256), dtype=np.uint8)
+        cv2.ellipse(mask, (128, 115), (48, 60), 0, 0, 360, 255, -1)
+        frame[mask > 0] = np.array([0.82, 0.62, 0.50], dtype=np.float32)
+        box = detect_face(frame)
+        self.assertIsNotNone(box)
+        x, y, w, h = box
+        self.assertGreater(w, 30)
+        self.assertGreater(h, 30)
+        self.assertGreaterEqual(x, 0)
+        self.assertGreaterEqual(y, 0)
+
+    def test_root_service_imports(self):
+        import lipfd_service
+        import protection_service
+
+        self.assertTrue(callable(protection_service.run_protection))
+        self.assertTrue(callable(lipfd_service.run_lipfd))
 
 
 if __name__ == "__main__":

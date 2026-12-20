@@ -71,18 +71,27 @@ def _create_face_detector(prefer_dlib=True):
             return "dlib", dlib.get_frontal_face_detector()
         except ImportError:
             warnings.warn(
-                "dlib is unavailable; falling back to OpenCV Haar cascade. "
+                "dlib is unavailable; falling back to OpenCV/skin face detector. "
                 "Xception-c40 was trained on dlib crops so accuracy/specificity may degrade.",
                 RuntimeWarning,
                 stacklevel=2,
             )
 
-    cascade = cv2.CascadeClassifier(
-        cv2.data.haarcascades + "haarcascade_frontalface_default.xml"
+    if hasattr(cv2, "CascadeClassifier") and hasattr(cv2, "data"):
+        cascade = cv2.CascadeClassifier(
+            cv2.data.haarcascades + "haarcascade_frontalface_default.xml"
+        )
+        if not cascade.empty():
+            return "haar", cascade
+
+    from protect.face_mask import detect_face as resilient_detect_face
+    warnings.warn(
+        "OpenCV Haar CascadeClassifier is unavailable (e.g. OpenCV 5.x); "
+        "using protect.face_mask.detect_face fallback.",
+        RuntimeWarning,
+        stacklevel=2,
     )
-    if cascade.empty():
-        raise RuntimeError("Cannot load OpenCV Haar face detector.")
-    return "haar", cascade
+    return "fallback", resilient_detect_face
 
 
 def extract_xception_crops(video_path, num_frames=20, scale=1.3, prefer_dlib=True):
@@ -114,12 +123,15 @@ def extract_xception_crops(video_path, num_frames=20, scale=1.3, prefer_dlib=Tru
                 if faces:
                     best = max(faces, key=lambda r: max(0, r.right() - r.left()) * max(0, r.bottom() - r.top()))
                     box = (best.left(), best.top(), best.right() - best.left(), best.bottom() - best.top())
-            else:
+            elif backend == "haar":
                 gray = cv2.cvtColor(frame_bgr, cv2.COLOR_BGR2GRAY)
                 faces = detector.detectMultiScale(gray, scaleFactor=1.1, minNeighbors=5, minSize=(40, 40))
                 if len(faces):
                     x, y, w, h = max(faces, key=lambda f: f[2] * f[3])
                     box = (int(x), int(y), int(w), int(h))
+            else:
+                rgb = cv2.cvtColor(frame_bgr, cv2.COLOR_BGR2RGB)
+                box = detector(rgb)
 
             if box is not None:
                 crop = crop_face_xception(frame_bgr, box, scale=scale)

@@ -12,7 +12,7 @@ from transformers import (
 )
 
 from eval.detect import extract_video_frames
-from eval.npr_detector import PREPROCESS, load_model as load_npr_model
+from eval.npr_detector import NATIVE_PREPROCESS, trim_even, load_model as load_npr_model
 
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -86,6 +86,7 @@ def run_detection(
 
         frames = extract_video_frames(video_path, num_frames)
         scores = []
+        logits_all = []
 
         with torch.inference_mode():
             for start in range(0, len(frames), batch_size):
@@ -93,12 +94,13 @@ def run_detection(
 
                 if detector == "npr":
                     tensors = [
-                        PREPROCESS(frame) for frame in batch_frames
+                        trim_even(NATIVE_PREPROCESS(frame)) for frame in batch_frames
                     ]
 
                     batch = torch.stack(tensors).to(device)
                     logits = model(batch).flatten()
                     probabilities = torch.sigmoid(logits)
+                    logits_all.extend(logits.cpu().tolist())
 
                 else:
                     processor = _PROCESSORS[detector]
@@ -125,7 +127,7 @@ def run_detection(
         fake_rate = sum(score >= 0.5 for score in scores) / len(scores)
         mean_fake_score = float(np.mean(scores))
 
-        return {
+        result = {
             "detector": detector,
             "device": str(device),
             "frames_tested": len(scores),
@@ -134,3 +136,7 @@ def run_detection(
             "frame_scores": scores,
             "threshold": 0.5,
         }
+        if detector == "npr" and logits_all:
+            result["mean_logit"] = float(np.mean(logits_all))
+            result["native_resolution"] = True
+        return result
